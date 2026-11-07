@@ -42,7 +42,9 @@ function solarElevation(latitude, longitude, timestamp) {
 
 function colorForPoint(point) {
 
-    const timestamp = Date.parse(point?.time);
+    const timestamp = typeof point?.time === "number"
+        ? point.time
+        : Date.parse(point?.time);
 
     if (
         !Number.isFinite(timestamp) ||

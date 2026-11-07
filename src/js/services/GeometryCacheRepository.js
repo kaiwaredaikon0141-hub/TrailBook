@@ -118,10 +118,19 @@ function copyPoints(points) {
             return null;
         }
 
-        copied.push({
+        const copiedPoint = {
             latitude: point.latitude,
             longitude: point.longitude
-        });
+        };
+        const timestamp = typeof point.time === "string"
+            ? Date.parse(point.time)
+            : Number.NaN;
+
+        if (Number.isFinite(timestamp)) {
+            copiedPoint.time = timestamp;
+        }
+
+        copied.push(copiedPoint);
     }
 
     return copied;

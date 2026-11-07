@@ -1089,8 +1089,10 @@ async function testGeometryCache() {
             name: "not cached",
             segments: [{
                 points: [
-                    { latitude: 35, longitude: 135, elevation: 100, time: "now" },
-                    { latitude: 36, longitude: 136, elevation: 200, time: "later" }
+                    { latitude: 35, longitude: 135, elevation: 100,
+                        time: "2026-11-07T00:00:00Z" },
+                    { latitude: 36, longitude: 136, elevation: 200,
+                        time: "2026-11-07T00:01:00Z" }
                 ]
             }]
         }],
@@ -1122,7 +1124,7 @@ async function testGeometryCache() {
     const stored = [...adapter.values.values()][0];
     const serialized = JSON.stringify(stored);
 
-    assert(stored.cacheSchemaVersion === 3, "cache schema missing");
+    assert(stored.cacheSchemaVersion === 4, "cache schema missing");
     assert(stored.parserSchemaVersion === 1, "parser schema missing");
     assert(stored.textDecoderSchemaVersion === 1,
         "text decoder schema missing");
@@ -1130,8 +1132,9 @@ async function testGeometryCache() {
         "drawing geometry missing");
     assert(stored.summary.relativePath === "folder/a.gpx",
         "compact discovery summary missing");
-    assert(Object.keys(stored.geometry.tracks[0].segments[0].points[0]).length === 2,
-        "non-drawing point data cached in geometry");
+    assert(stored.geometry.tracks[0].segments[0].points[0].time ===
+        Date.parse("2026-11-07T00:00:00Z"),
+    "drawing cache omitted Track Point time");
     assert(!serialized.includes("rawXML") && !serialized.includes("queueState") &&
         !serialized.includes("<gpx>"),
     "GPX XML or runtime state cached");
@@ -1148,6 +1151,20 @@ async function testGeometryCache() {
         file
     ) === null, "schema 2 mojibake summary was accepted");
     assert(!adapter.values.has(oldKey), "schema 2 cache was not invalidated");
+
+    const legacyKey = JSON.stringify(["namespace-v3", "folder/a.gpx"]);
+    adapter.values.set(legacyKey, {
+        ...structuredClone(stored),
+        cacheSchemaVersion: 3,
+        namespace: "namespace-v3"
+    });
+    assert(await repository.get(
+        "namespace-v3",
+        "folder/a.gpx",
+        file
+    ) === null, "pre-day-night geometry cache was accepted");
+    assert(!adapter.values.has(legacyKey),
+        "pre-day-night geometry cache was not invalidated");
 
     const transitionalKey = JSON.stringify([
         "namespace-transitional",
@@ -1250,8 +1267,8 @@ async function testGeometryCache() {
         "schema mismatch did not fallback to parse");
     assert(adapter.deletes === deletesBeforeSchemaFallback + 1,
         "schema 2 entry was not deleted individually");
-    assert(adapter.values.get(cacheKey).cacheSchemaVersion === 3,
-        "schema mismatch was not rewritten as schema 3");
+    assert(adapter.values.get(cacheKey).cacheSchemaVersion === 4,
+        "schema mismatch was not rewritten as schema 4");
     assert(adapter.values.get(cacheKey).textDecoderSchemaVersion === 1,
         "schema mismatch rewrite omitted decoder schema");
 
@@ -1911,7 +1928,7 @@ try {
         "Track Info minimum height");
     assert(Config.viewState.trackInfoMaxHeight === 420,
         "Track Info maximum height");
-    assert(Config.geometryCache.cacheSchemaVersion === 3, "cache schema changed");
+    assert(Config.geometryCache.cacheSchemaVersion === 4, "cache schema changed");
     assert(Config.geometryCache.parserSchemaVersion === 1, "parser schema changed");
     assert(Config.geometryCache.textDecoderSchemaVersion === 1,
         "text decoder schema changed");

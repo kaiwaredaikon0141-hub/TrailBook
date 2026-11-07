@@ -73,7 +73,7 @@ const Config = {
         databaseName: "trailbook.geometryCache",
         databaseVersion: 1,
         objectStoreName: "entries",
-        cacheSchemaVersion: 3,
+        cacheSchemaVersion: 4,
         parserSchemaVersion: 1,
         textDecoderSchemaVersion: 1
     },

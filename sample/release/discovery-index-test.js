@@ -309,7 +309,10 @@ async function testSharedLoaderAndCache() {
     assert(adapter.values.size === 1, "cache write duplicated");
 
     const stored = [...adapter.values.values()][0];
-    assert(stored.cacheSchemaVersion === 3, "discovery cache schema");
+    assert(stored.cacheSchemaVersion === 4, "discovery cache schema");
+    assert(stored.geometry.tracks[0].segments[0].points[0].time ===
+        Date.parse("2026-08-02T01:00:00Z"),
+    "drawing cache omitted Track Point time");
     assert(stored.textDecoderSchemaVersion === 1,
         "discovery cache decoder schema");
     assert(stored.summary.pointCount === 4, "compact summary not cached");
@@ -680,7 +683,7 @@ async function testIncompleteGeometrySummaryRepair() {
 try {
     assert(Config.version === "1.11.0", "Config version is 1.11.0");
     await testIncompleteGeometrySummaryRepair();
-    assert(Config.geometryCache.cacheSchemaVersion === 3,
+    assert(Config.geometryCache.cacheSchemaVersion === 4,
         "Geometry/discovery cache schema not updated");
     assert(Config.geometryCache.textDecoderSchemaVersion === 1,
         "Geometry/discovery decoder schema missing");

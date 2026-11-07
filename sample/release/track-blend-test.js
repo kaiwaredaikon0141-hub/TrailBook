@@ -229,6 +229,12 @@ async function testDayNightPresentation(map, renderer, manager) {
         "missing point time did not inherit the nearest earlier point color");
     assert(colors[0] !== colors[2],
         "day and night points received the same presentation color");
+    assert(resolveTrackDayNightColors(points.map(point => ({
+        ...point,
+        time: point.time ? Date.parse(point.time) : null
+    })).filter(point => point.time !== null)).join(",") ===
+        [colors[0], colors[2]].join(","),
+    "cached Track Point timestamps did not produce the same day/night colors");
     assert(resolveTrackDayNightColors([{ latitude: 0, longitude: 0,
         time: null }]) === null,
     "fully untimed Track did not retain its Folder color fallback");
