@@ -34,6 +34,9 @@ export default class TrackEditingPanel {
         this.translationEast = this.element.querySelector(
             ".editor-translation-east"
         );
+        this.selectedPointTime = this.element.querySelector(
+            ".editor-selected-point-time"
+        );
         this.backupStatus = this.element.querySelector(".editor-backup-status");
         this.progress = this.element.querySelector(".editor-progress");
         this.status = this.element.querySelector(".editor-status");
@@ -147,6 +150,22 @@ export default class TrackEditingPanel {
     setTranslationMode(enabled) {
 
         this.translationMode.checked = Boolean(enabled);
+    }
+
+    configurePointEditing({
+        enabled = false,
+        selected = null,
+        pointTime = null
+    } = {}) {
+
+        const hasSelection = Boolean(enabled && selected);
+
+        this.selectedPointTime.hidden = !hasSelection;
+        this.selectedPointTime.textContent = !hasSelection
+            ? ""
+            : pointTime === null || pointTime === ""
+                ? "選択ポイントの時刻: 未記録"
+                : `選択ポイントの時刻: ${pointTime}`;
     }
 
     configureTranslation({
@@ -495,6 +514,8 @@ export default class TrackEditingPanel {
                         東/西: <span class="editor-translation-east">0.0 m</span>
                     </p>
                 </fieldset>
+                <p class="editor-selected-point-time" role="status"
+                    aria-live="polite" hidden></p>
                 <progress class="editor-progress" aria-label="Preview progress"
                     hidden></progress>
                 <p class="editor-status" role="status" aria-live="polite"></p>

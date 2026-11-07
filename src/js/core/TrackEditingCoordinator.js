@@ -1075,12 +1075,15 @@ export default class TrackEditingCoordinator {
             !this.trackMoveMode;
         const addMode = enabled && this.pointAddMode;
         let canDelete = false;
+        let pointTime = null;
 
         if (enabled && identity && this.session?.isActive) {
             try {
                 canDelete = this.session.canDeletePoint(identity);
+                pointTime = this.#selectedPointTime(identity);
             } catch {
                 canDelete = false;
+                pointTime = null;
             }
         }
 
@@ -1089,8 +1092,27 @@ export default class TrackEditingCoordinator {
             enabled,
             selected: enabled ? identity : null,
             canDelete,
-            addMode
+            addMode,
+            pointTime
         });
+    }
+
+    #selectedPointTime(identity) {
+
+        if (typeof identity?.addedPointId === "string") return null;
+
+        const trackIndex = Number(identity?.trackIndex);
+        const segmentIndex = Number(identity?.segmentIndex);
+        const pointIndex = Number(identity?.pointIndex);
+
+        if (![trackIndex, segmentIndex, pointIndex].every(
+            value => Number.isInteger(value) && value >= 0
+        )) return null;
+
+        const time = this.session?.source?.tracks?.[trackIndex]
+            ?.segments?.[segmentIndex]?.points?.[pointIndex]?.time;
+
+        return typeof time === "string" && time.trim() ? time : null;
     }
 
     #configureTranslation() {

@@ -26,8 +26,8 @@ function assert(condition, message) {
     if (!condition) throw new Error(message);
 }
 
-function point(latitude, longitude) {
-    return Object.freeze({ latitude, longitude });
+function point(latitude, longitude, time = null) {
+    return Object.freeze({ latitude, longitude, time });
 }
 
 function createSource() {
@@ -38,8 +38,8 @@ function createSource() {
             segments: Object.freeze([
                 Object.freeze({
                     points: Object.freeze([
-                        point(35, 135),
-                        point(35, 135.001),
+                        point(35, 135, "2026-08-01T00:00:00Z"),
+                        point(35, 135.001, "2026-08-01T00:01:00Z"),
                         point(35, 135.002)
                     ])
                 }),
@@ -356,6 +356,8 @@ async function testCoordinatorLifecycle() {
     });
     assert(panel.pointEditing?.selected?.pointIndex === 1,
         "point selection was not projected to the Editor panel");
+    assert(panel.pointEditing?.pointTime === "2026-08-01T00:01:00Z",
+        "point selection did not project the source GPX time to the Editor panel");
     assert(previewLayers.pointEditHandler(
         { trackIndex: 0, segmentIndex: 0, pointIndex: 1 },
         { latitude: 35.4, longitude: 135.6 }
@@ -1349,6 +1351,27 @@ function testPanelAccessibility() {
     assert(!pointEditingGroup &&
         !panel.element.querySelector(".editor-point-editing-status"),
     "redundant point editing panel or selection status remains");
+    const selectedPointTime = panel.element.querySelector(
+        ".editor-selected-point-time"
+    );
+    panel.configurePointEditing({
+        enabled: true,
+        selected: { trackIndex: 0, segmentIndex: 0, pointIndex: 1 },
+        pointTime: "2026-08-01T00:01:00Z"
+    });
+    assert(!selectedPointTime.hidden &&
+        selectedPointTime.textContent.includes("2026-08-01T00:01:00Z"),
+    "selected point time is not visible verbatim in the Editor");
+    panel.configurePointEditing({
+        enabled: true,
+        selected: { trackIndex: 0, segmentIndex: 0, pointIndex: 2 },
+        pointTime: null
+    });
+    assert(selectedPointTime.textContent.includes("未記録"),
+        "missing selected point time is not identified");
+    panel.configurePointEditing();
+    assert(selectedPointTime.hidden,
+        "cleared point selection left its time visible");
     assert(simplificationGroup.compareDocumentPosition(translationGroup) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     "Track translation no longer follows simplification");
