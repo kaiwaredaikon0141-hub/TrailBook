@@ -2,6 +2,10 @@ import createTrackBlendRenderer from "../../src/js/map/TrackBlendRenderer.js";
 import LayerManager from "../../src/js/map/LayerManager.js";
 import DisplaySettingsStore from "../../src/js/services/DisplaySettingsStore.js";
 import TrackBlendModeControl from "../../src/js/ui/TrackBlendModeControl.js";
+import { resolveTrackDayNightColors } from
+    "../../src/js/map/TrackDayNightColors.js";
+import TrackDayNightModeControl from
+    "../../src/js/ui/TrackDayNightModeControl.js";
 
 const output = document.getElementById("result");
 let assertions = 0;
@@ -21,6 +25,17 @@ function gpx() {
         tracks: [{ segments: [{ points: [
             { latitude: 0, longitude: -5 },
             { latitude: 0, longitude: 5 }
+        ] }] }],
+        waypoints: []
+    };
+}
+
+function timedGpx() {
+    return {
+        tracks: [{ segments: [{ points: [
+            { latitude: 0, longitude: -5, time: "2026-03-20T00:00:00Z" },
+            { latitude: 0.2, longitude: 0, time: null },
+            { latitude: 0, longitude: 5, time: "2026-03-20T12:00:00Z" }
         ] }] }],
         waypoints: []
     };
@@ -205,6 +220,75 @@ async function testLargeDarkRedraw(renderer, manager) {
     await nextPaint();
 }
 
+async function testDayNightPresentation(map, renderer, manager) {
+    const points = timedGpx().tracks[0].segments[0].points;
+    const colors = resolveTrackDayNightColors(points);
+    const original = JSON.stringify(points);
+
+    assert(colors.length === points.length && colors[0] === colors[1],
+        "missing point time did not inherit the nearest earlier point color");
+    assert(colors[0] !== colors[2],
+        "day and night points received the same presentation color");
+    assert(resolveTrackDayNightColors([{ latitude: 0, longitude: 0,
+        time: null }]) === null,
+    "fully untimed Track did not retain its Folder color fallback");
+
+    renderer.setBlendMode("screen");
+    manager.displayGPX("timed.gpx", timedGpx(), {
+        color: "#ff0000", weight: 8, opacity: 1
+    });
+    const layer = manager.layers.get("timed.gpx").segments[0].mainLayer;
+    assert(layer.options.trackDayNightColors === null,
+        "day/night presentation was enabled before the global toggle");
+    manager.setTrackDayNightEnabled(true);
+    assert(layer.options.trackDayNightColors?.join(",") === colors.join(","),
+        "global day/night toggle did not update every Track layer");
+    await nextPaint();
+    const context = readPresentation(renderer);
+    const canvas = renderer._container;
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    let darkest = 255;
+    let brightest = 0;
+    for (let index = 0; index < pixels.length; index += 4) {
+        if (pixels[index + 3] < 200) continue;
+        darkest = Math.min(darkest, pixels[index]);
+        brightest = Math.max(brightest, pixels[index]);
+    }
+    assert(darkest < 80 && brightest > 180,
+        `day/night renderer did not produce a white-to-black gradient: ${darkest}/${brightest}`);
+    assert(JSON.stringify(points) === original,
+        "day/night presentation modified GPX point data");
+    manager.setTrackDayNightEnabled(false);
+    assert(layer.options.trackDayNightColors === null &&
+        manager.getTrackDayNightEnabled() === false,
+    "turning off day/night presentation did not restore Folder color mode");
+    manager.removeGPX("timed.gpx");
+
+    const values = new Map();
+    const storage = {
+        getItem: key => values.get(key) ?? null,
+        setItem(key, value) { values.set(key, value); }
+    };
+    const view = {
+        element: document.getElementById("day-night-controls"),
+        sidebarDisplayControls: document.getElementById("day-night-sidebar"),
+        enabled: false,
+        getTrackDayNightEnabled() { return this.enabled; },
+        setTrackDayNightEnabled(value) { this.enabled = value; return true; }
+    };
+    const control = new TrackDayNightModeControl(view,
+        new DisplaySettingsStore({ storage }));
+    control.attach();
+    assert(control.buttons.length === 2 && control.buttons.every(button =>
+        button.getAttribute("aria-pressed") === "false"),
+    "day/night controls did not initialize as one global off state");
+    control.buttons[1].click();
+    assert(view.enabled && control.buttons.every(button =>
+        button.getAttribute("aria-pressed") === "true") &&
+        new DisplaySettingsStore({ storage }).getTrackDayNightEnabled(),
+    "one day/night button did not update the global device-local setting");
+}
+
 async function run() {
     const map = L.map("map", { zoomControl: false, attributionControl: false })
         .setView([0, 0], 4);
@@ -343,6 +427,7 @@ async function run() {
     assert(pixel()[3] === 0, "cleared Track canvas is not transparent");
     await testDarkRendering(map, trackRenderer, manager);
     await testLargeDarkRedraw(trackRenderer, manager);
+    await testDayNightPresentation(map, trackRenderer, manager);
     map.remove();
 }
 

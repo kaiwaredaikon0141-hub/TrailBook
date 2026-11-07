@@ -12,6 +12,7 @@ const DEFAULT_MAP_MODE = "color";
 const MAP_MODES = new Set([DEFAULT_MAP_MODE, "monochrome"]);
 const DEFAULT_TRACK_BLEND_MODE = "screen";
 const TRACK_BLEND_MODES = new Set([DEFAULT_TRACK_BLEND_MODE, "multiply"]);
+const DEFAULT_TRACK_DAY_NIGHT_ENABLED = false;
 
 function createDictionary() {
 
@@ -98,7 +99,8 @@ function createDefaultSettings(schemaVersion) {
         version: schemaVersion,
         global: {
             mapMode: DEFAULT_MAP_MODE,
-            trackBlendMode: DEFAULT_TRACK_BLEND_MODE
+            trackBlendMode: DEFAULT_TRACK_BLEND_MODE,
+            trackDayNightEnabled: DEFAULT_TRACK_DAY_NIGHT_ENABLED
         },
         libraries: createDictionary()
     };
@@ -120,6 +122,8 @@ function sanitizePayload(payload, schemaVersion) {
         settings.global.mapMode = normalizeMapMode(payload.global.mapMode);
         settings.global.trackBlendMode = normalizeTrackBlendMode(
             payload.global.trackBlendMode);
+        settings.global.trackDayNightEnabled =
+            payload.global.trackDayNightEnabled === true;
     }
 
     Object.keys(payload.libraries).forEach(libraryId => {
@@ -225,6 +229,20 @@ export default class DisplaySettingsStore {
         const normalized = normalizeTrackBlendMode(mode);
         if (this.getTrackBlendMode() === normalized) return false;
         this.settings.global.trackBlendMode = normalized;
+        this.#save();
+        return true;
+    }
+
+    getTrackDayNightEnabled() {
+
+        return this.settings.global?.trackDayNightEnabled === true;
+    }
+
+    setTrackDayNightEnabled(enabled) {
+
+        const next = enabled === true;
+        if (this.getTrackDayNightEnabled() === next) return false;
+        this.settings.global.trackDayNightEnabled = next;
         this.#save();
         return true;
     }

@@ -273,6 +273,16 @@ export default class MapView {
         }
     }
 
+    getTrackDayNightEnabled() {
+
+        return this.layerManager?.getTrackDayNightEnabled() ?? false;
+    }
+
+    setTrackDayNightEnabled(enabled) {
+
+        return this.layerManager?.setTrackDayNightEnabled(enabled) ?? false;
+    }
+
     /**
      * Removes one displayed GPX.
      *

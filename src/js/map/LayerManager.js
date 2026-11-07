@@ -1,5 +1,6 @@
 const FIT_PADDING = [20, 20];
 const UNFOCUSED_OPACITY = 0.1;
+import { resolveTrackDayNightColors } from "./TrackDayNightColors.js";
 
 /**
  * Manages independent Track and Waypoint layers for displayed GPX files.
@@ -16,6 +17,7 @@ export default class LayerManager {
         this.suppressedTrackPaths = new Set();
         this.selectedPath = null;
         this.focusedPath = null;
+        this.trackDayNightEnabled = false;
     }
 
     displayGPX(path, result, style, options = {}) {
@@ -29,9 +31,23 @@ export default class LayerManager {
         const trackBounds = [];
         const trackStyle = style || this.mapConfig.trackStyle;
         const segments = [];
+        const dayNightTrackGroups = [];
 
         result.tracks.forEach(track => {
+            const trackPoints = this.trackDayNightEnabled
+                ? track.segments.flatMap(segment => segment.points)
+                : null;
+            const trackDayNightColors = trackPoints
+                ? resolveTrackDayNightColors(trackPoints)
+                : null;
+            let pointOffset = 0;
+            const dayNightTrackSegments = [];
+
             track.segments.forEach(segment => {
+                const segmentDayNightColors = trackDayNightColors?.slice(
+                    pointOffset, pointOffset + segment.points.length
+                ) ?? null;
+                pointOffset += segment.points.length;
                 const latLngs = segment.points.map(point => {
                     const latLng = [point.latitude, point.longitude];
                     trackBounds.push(latLng);
@@ -45,7 +61,10 @@ export default class LayerManager {
                         trackBlend: true,
                         interactive: true,
                         bubblingMouseEvents: false,
-                        gpxPath: path
+                        gpxPath: path,
+                        trackDayNightColors: this.trackDayNightEnabled
+                            ? segmentDayNightColors
+                            : null
                     }).addTo(trackLayerGroup);
 
                     mainLayer.on("click", event => {
@@ -61,9 +80,18 @@ export default class LayerManager {
                         this.onTrackClick?.(path, event);
                     });
 
-                    segments.push({ latLngs, mainLayer });
+                    const segmentEntry = {
+                        latLngs,
+                        mainLayer,
+                        points: segment.points,
+                        dayNightColors: segmentDayNightColors,
+                        dayNightColorsResolved: this.trackDayNightEnabled
+                    };
+                    segments.push(segmentEntry);
+                    dayNightTrackSegments.push(segmentEntry);
                 }
             });
+            dayNightTrackGroups.push(dayNightTrackSegments);
         });
 
         this.layers.set(path, {
@@ -76,6 +104,7 @@ export default class LayerManager {
             selectedMainStyle: null,
             selectedOutlineStyle: null,
             trackPresentationVisible,
+            dayNightTrackGroups,
             color: trackStyle.color || trackStyle.lineColor || null,
             waypointCount: result.waypoints.length
         });
@@ -178,6 +207,31 @@ export default class LayerManager {
     getDisplayedPaths() {
 
         return [...this.layers.keys()];
+    }
+
+    getTrackDayNightEnabled() {
+
+        return this.trackDayNightEnabled;
+    }
+
+    setTrackDayNightEnabled(enabled) {
+
+        const next = enabled === true;
+        if (next === this.trackDayNightEnabled) return false;
+
+        this.trackDayNightEnabled = next;
+        this.layers.forEach(entry => {
+            entry.dayNightTrackGroups.forEach(trackSegments => {
+                this.#resolveDayNightColors(trackSegments);
+            });
+            entry.segments.forEach(({ mainLayer, dayNightColors }) => {
+                mainLayer.setStyle({
+                    trackDayNightColors: next ? dayNightColors : null
+                });
+            });
+        });
+
+        return true;
     }
 
     getFocusedPath() {
@@ -416,6 +470,26 @@ export default class LayerManager {
         if (!this.focusedPath || path === this.focusedPath) return style;
         return { ...style, opacity: Math.min(style.opacity ?? 1,
             UNFOCUSED_OPACITY) };
+    }
+
+    #resolveDayNightColors(trackSegments) {
+
+        if (!this.trackDayNightEnabled || trackSegments.length === 0 ||
+            trackSegments.every(segment => segment.dayNightColorsResolved)) {
+            return;
+        }
+
+        const points = trackSegments.flatMap(segment => segment.points);
+        const colors = resolveTrackDayNightColors(points);
+        let offset = 0;
+
+        trackSegments.forEach(segment => {
+            segment.dayNightColors = colors?.slice(
+                offset, offset + segment.points.length
+            ) ?? null;
+            segment.dayNightColorsResolved = true;
+            offset += segment.points.length;
+        });
     }
 
     #isValidWeight(weight) {
