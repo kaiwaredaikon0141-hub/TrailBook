@@ -134,11 +134,7 @@ export default class GPXEditingSourceLoader {
                         isValid = false;
                     }
 
-                    return Object.freeze({
-                        latitude,
-                        longitude,
-                        time: parsedPoint?.time ?? null
-                    });
+                    return Object.freeze({ latitude, longitude });
                 });
 
                 if (!parsedSegment || pointElements.length !== parsedSegment.points.length) {
