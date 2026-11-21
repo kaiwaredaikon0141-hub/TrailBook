@@ -104,6 +104,11 @@ async function testSourceMapping() {
         "second Segment point mapping mismatch");
     assert(source.tracks[0].segments[0].points[1].latitude === 35.1,
         "mapped latitude mismatch");
+    assert(source.tracks[0].segments[0].points[1].time ===
+        "2026-08-08T00:01:00Z",
+    "mapped Track Point time mismatch");
+    assert(source.tracks[0].segments[1].points[0].time === null,
+        "missing Track Point time was not preserved as null");
     assert(source.waypointCount === 1, "Waypoint count mismatch");
     assert(source.routeCount === 1, "route count mismatch");
     assert(source.rootVersion === "1.1", "GPX version lost");
