@@ -58,6 +58,75 @@ function parsePoints(xml) {
     return { document, points: [...document.querySelectorAll("trkpt")] };
 }
 
+function testPointTrim() {
+    const source = createSource(6);
+    const serializer = new GPXEditingSerializer();
+    const point = pointIndex => ({ trackIndex: 0, segmentIndex: 0, pointIndex });
+    const serialize = session => parsePoints(serializer.serialize(source,
+        session.getRetainedPointMasks(), {
+            deletedPoints: session.getDeletedPoints(),
+            addedPoints: session.getAddedPoints(),
+            pointEdits: session.getPointEdits()
+        }));
+    for (const direction of ["before", "after"]) {
+        const session = new GPXEditingSession(source);
+        const plan = session.planPointTrim(point(2), direction);
+        assert(plan.count === (direction === "before" ? 2 : 3), "trim plan count");
+        assert(!session.isDirty && session.historyLength === 0,
+            "trim preview changed the working copy");
+        assert(session.trimPoints(point(2), direction), "trim apply failed");
+        const result = serialize(session);
+        assert(result.points.length === (direction === "before" ? 4 : 3),
+            "saved trim point count");
+        assert(result.points.some(node => node.getAttribute("data-id") === "2"),
+            "trim removed the selected point");
+        assert(result.points.every(node => node.querySelector("time") &&
+            node.querySelector("ele") && node.querySelector("extensions")),
+        "trim lost retained point XML metadata");
+        assert(result.document.querySelectorAll("wpt,rte").length === 2,
+            "trim altered Waypoints or routes");
+        assert(source.tracks[0].segments[0].points.length === 6,
+            "trim mutated source geometry");
+        assert(session.historyLength === 1 && session.undo() &&
+            serialize(session).points.length === 6, "trim is not one Undo command");
+        assert(session.redo() && serialize(session).points.length === result.points.length,
+            "trim Redo failed");
+    }
+    const session = new GPXEditingSession(source);
+    for (const [index, direction] of [[0, "before"], [5, "after"],
+        [0, "after"], [5, "before"]]) {
+        let rejected = false;
+        try { session.planPointTrim(point(index), direction); } catch { rejected = true; }
+        assert(rejected && !session.isDirty, "unsafe/empty trim was not rejected");
+    }
+    const added = session.addPoint({ trackIndex: 0, segmentIndex: 0,
+        insertionPosition: 2.5, latitude: 35.0025, longitude: 135.0025 });
+    session.deletePoint(point(1));
+    session.trimPoints(added, "before");
+    assert(serialize(session).points.length === 4 && session.getAddedPoints().length === 1,
+        "added boundary point or previously deleted point handled incorrectly");
+    assert(session.undo() && serialize(session).points.length === 6,
+        "trim Undo did not preserve preexisting edits");
+    session.trimPoints(point(2), "after");
+    assert(session.getAddedPoints().length === 0 && serialize(session).points.length === 2,
+        "trim retained an added point on the deleted side");
+    const multiple = new GPXEditingSession({ ...source, tracks: [
+        { segments: [source.tracks[0].segments[0], source.tracks[0].segments[0]] },
+        source.tracks[0]
+    ] });
+    multiple.trimPoints({ trackIndex: 0, segmentIndex: 1, pointIndex: 2 }, "before");
+    assert(multiple.getDeletedPoints().length === 2 &&
+        multiple.getDeletedPoints().every(p => p.trackIndex === 0 && p.segmentIndex === 1),
+    "trim crossed the selected segment/Track boundary");
+    const simplified = new GPXEditingSession(source);
+    simplified.applyRetainedPointMasks([[[true, false, true, false, true, true]]]);
+    simplified.trimPoints(point(2), "before");
+    assert(serialize(simplified).points.length === 3,
+        "trim restored points excluded by simplification");
+    assert(simplified.undo() && serialize(simplified).points.length === 4,
+        "trim Undo lost the applied simplification");
+}
+
 function testSessionAndSerialization() {
     const source = createSource();
     const session = new GPXEditingSession(source);
@@ -991,6 +1060,7 @@ function testMultipleSegmentNearestEdge() {
 }
 
 try {
+    testPointTrim();
     testSessionAndSerialization();
     testHitDetectionAndPreview();
     testGeometrySeparation();

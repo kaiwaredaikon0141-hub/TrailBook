@@ -109,6 +109,7 @@ class PanelFake {
     showPreview(value) { this.calls.push(["preview", value]); }
     showApplied(value) { this.calls.push(["applied", value]); }
     showError(value) { this.calls.push(["error", value]); }
+    showTrimPreview(message = "", pending = false) { this.trim = { message, pending }; }
     configureSave(value) { this.saveConfig = value; }
     configureDateCorrection(value) { this.dateConfig = value; }
     configureTranslation(value) { this.translation = value; }
@@ -1587,7 +1588,44 @@ async function testSourceCapabilityPresentation() {
         "Editor remained visible after Library detach");
 }
 
+async function testTrimWorkflow() {
+    const source = createDenseSource();
+    const panel = new PanelFake();
+    const previewLayers = new PreviewLayersFake();
+    const selectionState = new SelectionState();
+    selectionState.select("trip.gpx", "system");
+    const entry = { fileHandle: { async createWritable() {} }, parentFolderHandle: {} };
+    const coordinator = new TrackEditingCoordinator({
+        eventBus: new EventBus(), selectionState, mapView: new MapViewFake(),
+        getFileEntry: () => entry, getLibraryToken: () => "trim-library",
+        getAvailabilityContext: () => ({ directoryHandle: {}, permission: "granted" }),
+        sourceLoader: { async load() { return source; } },
+        panel, previewLayers, interactionGuard: new InteractionGuardFake()
+    });
+    coordinator.attach({});
+    assert(await coordinator.start(), "trim editor did not start");
+    previewLayers.pointSelection = { trackIndex: 0, segmentIndex: 0, pointIndex: 10 };
+    const history = coordinator.session.historyLength;
+    panel.emit("trim-before");
+    assert(panel.trim.pending && coordinator.session.getDeletedPoints().length === 0 &&
+        coordinator.session.historyLength === history,
+    "trim preview applied changes before confirmation");
+    assert(previewLayers.calls.at(-2)[0] === "candidate" && !panel.saveEnabled,
+        "trim preview did not render or left Save enabled");
+    panel.emit("trim-cancel");
+    assert(!panel.trim.pending && !coordinator.session.isDirty,
+        "trim cancel changed working state");
+    panel.emit("trim-after");
+    panel.emit("trim-apply");
+    assert(coordinator.session.getDeletedPoints().length === 13 && panel.saveEnabled,
+        "trim apply did not commit the previewed suffix");
+    assert(coordinator.undo() && coordinator.session.getDeletedPoints().length === 0,
+        "trim could not be undone in one operation");
+    coordinator.cancel();
+}
+
 async function run() {
+    await testTrimWorkflow();
     await testCoordinatorLifecycle();
     await testSelectionAndSourceGuards();
     await testPreviewAbort();

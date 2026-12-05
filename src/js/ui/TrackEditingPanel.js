@@ -37,6 +37,7 @@ export default class TrackEditingPanel {
         this.selectedPointTime = this.element.querySelector(
             ".editor-selected-point-time"
         );
+        this.trimStatus = this.element.querySelector(".editor-trim-status");
         this.backupStatus = this.element.querySelector(".editor-backup-status");
         this.progress = this.element.querySelector(".editor-progress");
         this.status = this.element.querySelector(".editor-status");
@@ -161,6 +162,9 @@ export default class TrackEditingPanel {
         const hasSelection = Boolean(enabled && selected);
 
         this.selectedPointTime.hidden = !hasSelection;
+        ["trim-before", "trim-after"].forEach(action => {
+            this.actionButtons.get(action).disabled = !hasSelection;
+        });
         this.selectedPointTime.textContent = !hasSelection
             ? ""
             : pointTime === null || pointTime === ""
@@ -183,6 +187,13 @@ export default class TrackEditingPanel {
             "東",
             "西"
         );
+    }
+
+    showTrimPreview(message = "", pending = false) {
+
+        this.trimStatus.textContent = message;
+        this.actionButtons.get("trim-apply").disabled = !pending;
+        this.actionButtons.get("trim-cancel").disabled = !pending;
     }
 
     isDateRenameEnabled() {
@@ -516,6 +527,15 @@ export default class TrackEditingPanel {
                 </fieldset>
                 <p class="editor-selected-point-time" role="status"
                     aria-live="polite" hidden></p>
+                <fieldset class="editor-trim">
+                    <legend>前／後ろを削除</legend>
+                    <p>編集後のポイントを選択。同じ連続区間のみが対象です。選択点は残ります。</p>
+                    <button type="button" data-editor-action="trim-before" disabled>選択点より前を削除</button>
+                    <button type="button" data-editor-action="trim-after" disabled>選択点より後ろを削除</button>
+                    <p class="editor-trim-status" role="status" aria-live="polite"></p>
+                    <button type="button" data-editor-action="trim-apply" disabled>削除を適用</button>
+                    <button type="button" data-editor-action="trim-cancel" disabled>プレビュー取消</button>
+                </fieldset>
                 <progress class="editor-progress" aria-label="Preview progress"
                     hidden></progress>
                 <p class="editor-status" role="status" aria-live="polite"></p>

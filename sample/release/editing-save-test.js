@@ -502,10 +502,12 @@ async function testDirectSaveButton() {
             Number(points[1].getAttribute("lon")) === 135.1,
         "direct Save omitted the point edit or applied an unapplied Preview");
         assert(panel.status.dataset.state === "saved" &&
-            !coordinator.session.isDirty && !coordinator.saving &&
+            coordinator.session === null && !coordinator.draft.session.isDirty &&
+            !coordinator.saving &&
             busy.join() === "true,false",
         "direct Save did not report success and release its busy state");
 
+        assert(await coordinator.start(), "saved editing session could not be reopened");
         assert(editPoint(identity, { latitude: 35.2, longitude: 135.2 }),
             "editing could not continue after direct Save");
         const savedBytes = handle.text;

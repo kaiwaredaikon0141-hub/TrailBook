@@ -76,6 +76,7 @@ export default class TrackEditingCoordinator {
         this.fileNameCandidateOffsetMs = null;
         this.trackMoveMode = false;
         this.pointAddMode = false;
+        this.trimPreview = null;
         this.editabilityRequestId = 0;
         this.editableEntry = null;
         this.editablePath = null;
@@ -319,6 +320,38 @@ export default class TrackEditingCoordinator {
 
         this.#showWorkingState();
         return true;
+    }
+
+    previewTrim(direction) {
+
+        if (!this.session?.isActive || this.saving || this.trackMoveMode) return false;
+        try {
+            const identity = this.previewLayers.pointSelection;
+            if (!identity) throw new Error("編集後のポイントを選択してください。");
+            const plan = this.session.planPointTrim(identity, direction);
+            this.#invalidatePendingPreview();
+            this.session.clearPreview();
+            this.trimPreview = plan;
+            this.previewLayers.setCandidate(
+                this.session.source,
+                this.session.getRetainedPointMasks(),
+                this.session.getTranslation(),
+                this.session.getPointEdits(),
+                plan.deletedPoints,
+                plan.addedPoints
+            );
+            this.previewLayers.setMode("both");
+            this.panel.setMode("both");
+            this.panel.showTrimPreview?.(
+                `${direction === "before" ? "前" : "後ろ"}の${plan.count}ポイントを削除するプレビューです。` +
+                "選択点は残ります。「削除を適用」後に保存してください。", true);
+            this.panel.setSaveEnabled(false);
+            return true;
+        } catch (error) {
+            this.#showWorkingState();
+            this.panel.showTrimPreview?.(error.message);
+            return false;
+        }
     }
 
     applySimplification() {
@@ -579,6 +612,8 @@ export default class TrackEditingCoordinator {
 
     #showWorkingState() {
 
+        this.trimPreview = null;
+        this.panel.showTrimPreview?.();
         const masks = this.session.getRetainedPointMasks();
         const calculated = this.metrics.calculate(this.session.source, masks);
 
@@ -606,6 +641,19 @@ export default class TrackEditingCoordinator {
 
     #bindPanel() {
 
+        this.panel.on("trim-before", () => this.previewTrim("before"));
+        this.panel.on("trim-after", () => this.previewTrim("after"));
+        this.panel.on("trim-cancel", () => {
+            if (this.session && !this.saving) this.#showWorkingState();
+        });
+        this.panel.on("trim-apply", () => {
+            if (!this.trimPreview || this.saving || !this.session) return;
+            const { identity, direction } = this.trimPreview;
+            this.session.trimPoints(identity, direction);
+            this.#invalidatePendingPreview();
+            this.previewLayers.clearPointSelection?.();
+            this.#showWorkingState();
+        });
         this.panel.on("edit", () => void this.start());
         this.panel.on("tolerance", value => this.schedulePreview(value));
         this.panel.on("mode", mode => this.previewLayers.setMode(mode));
@@ -736,6 +784,8 @@ export default class TrackEditingCoordinator {
 
     #invalidatePendingPreview() {
 
+        this.trimPreview = null;
+        this.panel.showTrimPreview?.();
         clearTimeout(this.previewTimer);
         this.#abortPreview();
         this.requestId += 1;

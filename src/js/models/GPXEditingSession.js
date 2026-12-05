@@ -4,6 +4,7 @@ import TrackTranslationService, {
 } from "../services/TrackTranslationService.js";
 import TrackPointEditingService from "../services/TrackPointEditingService.js";
 import TrackPointMutationService from "../services/TrackPointMutationService.js";
+import TrackPointTrimService from "../services/TrackPointTrimService.js";
 
 /**
  * Owns one GPX editing working copy without mutating its source.
@@ -488,6 +489,34 @@ export default class GPXEditingSession {
             this.#addedPoints,
             identity
         );
+    }
+
+    planPointTrim(identity, direction) {
+
+        this.#assertActive();
+        return new TrackPointTrimService().plan(this, identity, direction);
+    }
+
+    trimPoints(identity, direction) {
+
+        const plan = this.planPointTrim(identity, direction);
+        this.#history.record({
+            type: `trim-${direction}`,
+            before: this.#snapshot(),
+            after: this.#snapshot(
+                this.#retainedPointMasks,
+                this.#timeOffsetMs,
+                this.#desiredFileName,
+                this.#translation,
+                this.#pointEdits,
+                plan.deletedPoints,
+                plan.addedPoints
+            )
+        });
+        this.#deletedPoints = plan.deletedPoints;
+        this.#addedPoints = plan.addedPoints;
+        this.clearPreview();
+        return true;
     }
 
     deletePoint(identity) {
