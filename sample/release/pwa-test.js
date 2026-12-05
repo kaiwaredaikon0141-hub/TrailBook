@@ -302,6 +302,8 @@ async function testManifestAndAssets() {
     const mainSource = await fetch(new URL(
         "../../src/js/main.js", location.href
     )).then(response => response.text());
+    assert(!mainSource.includes("TrackDayNightModeControl"),
+        "omitted day/night controls were wired into production startup");
     assert(mainSource.includes("trailbook-development-build-info") &&
         mainSource.includes("new LibraryDiagnosticsPanel") &&
         mainSource.includes("libraryDiagnostics.appendBuildInfo") &&
@@ -708,7 +710,7 @@ async function testServiceWorkerCache() {
         new URL(request.url).pathname.includes("/js/") &&
         new URL(request.url).pathname.endsWith(".js")
     );
-    assert(cachedModules.length === 161,
+    assert(cachedModules.length === 160,
         `production module graph not precached: ${cachedModules.length}`);
     assert(!cachedRequests.some(request => request.url.endsWith(".gpx")),
         "GPX entered app shell cache");

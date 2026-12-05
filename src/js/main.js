@@ -48,7 +48,6 @@ import LibraryMaintenancePanel from "./ui/LibraryMaintenancePanel.js";
 import AppUpdateCoordinator from "./core/AppUpdateCoordinator.js";
 import OfflineMapsPanel from "./ui/OfflineMapsPanel.js";
 import TrackBlendModeControl from "./ui/TrackBlendModeControl.js";
-import TrackDayNightModeControl from "./ui/TrackDayNightModeControl.js";
 import TrackTimeFilterController from "./core/TrackTimeFilterController.js";
 import TrackCreationCoordinator from "./core/TrackCreationCoordinator.js";
 
@@ -59,7 +58,6 @@ window.addEventListener("DOMContentLoaded", () => {
     app.initialize();
     app.libraryAccessPanel.bindDisplayActions(app.eventBus);
     new TrackBlendModeControl(app.mapView, app.displaySettingsStore).attach();
-    new TrackDayNightModeControl(app.mapView, app.displaySettingsStore).attach();
     new TrackFocusCoordinator({
         eventBus: app.eventBus,
         mapView: app.mapView,
