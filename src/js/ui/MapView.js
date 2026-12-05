@@ -551,6 +551,16 @@ export default class MapView {
         ) ?? false;
     }
 
+    setTrackTimeVisible(path, visible) {
+
+        return this.layerManager?.setTrackTimeVisible(path, visible) ?? false;
+    }
+
+    clearTrackTimeVisibility() {
+
+        return this.layerManager?.clearTrackTimeVisibility() ?? false;
+    }
+
     setSelectedPath(path, selectedMainStyle, selectedOutlineStyle) {
 
         return this.layerManager?.setSelectedPath(

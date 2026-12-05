@@ -20,6 +20,16 @@ export default class TrackInfoCoordinator {
         return this.view.element;
     }
 
+    setEditHandler(handler) {
+
+        this.view.setEditHandler(handler);
+    }
+
+    setEditPresentation(available) {
+
+        this.view.setEditPresentation(available);
+    }
+
     setLibrary({ generation, isCurrent }) {
 
         this.generation = generation;

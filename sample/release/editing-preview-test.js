@@ -425,8 +425,14 @@ async function testCoordinatorLifecycle() {
     "Save did not receive point add/delete state");
     assert(saveBusy.join() === "true,false",
         "Save busy state was not bounded to the operation");
+    assert(coordinator.session === null && coordinator.draft?.session.isActive,
+        "successful Save did not finish the active Editor session");
+    assert(panel.draftPath === "trip.gpx", "Save completion did not identify draft");
+    assert(mapView.suppression.at(-1).join() === "trip.gpx,false",
+        "Save completion did not restore normal Track presentation");
+    assert(await coordinator.start(), "saved draft could not be reopened");
     assert(coordinator.session && !coordinator.session.isDirty,
-        "successful Save did not rebase the active session to edited source");
+        "successful Save did not rebase the resumed session to edited source");
 
     panel.emit("mode", "before");
     assert(previewLayers.calls.some(call =>
@@ -437,17 +443,6 @@ async function testCoordinatorLifecycle() {
     assert(previewLayers.calls.some(call =>
         call[0] === "point-mode" && call[1] === "after"),
     "After point mode was not forwarded");
-
-    assert(coordinator.done(), "Done did not close active Editor UI");
-    assert(coordinator.session === null, "Done left an active UI session");
-    assert(coordinator.draft?.session.isActive,
-        "Done did not retain the working result in session memory");
-    assert(panel.draftPath === "trip.gpx", "Done status did not identify draft");
-    assert(mapView.suppression.at(-1).join() === "trip.gpx,false",
-        "Done did not restore normal Track presentation");
-    assert(await coordinator.start(), "retained draft could not be resumed");
-    assert(coordinator.session.historyLength === 0,
-        "saved edited source did not become the clean resume baseline");
 
     panel.emit("translation-mode", true);
     assert(panel.translationMode && previewLayers.translationMode,
@@ -1045,6 +1040,15 @@ function testNormalTrackSuppression() {
     mainLayer.handlers.click({ originalEvent: {} });
     assert(clickedPaths.at(-1) === "trip.gpx",
         "restored normal Track click did not reach selection callback");
+    assert(manager.setTrackTimeVisible("trip.gpx", false),
+        "time range could not temporarily hide a displayed Track");
+    assert(displayed.size === 0,
+        "time range left normal Track or outline visible");
+    manager.setTrackPresentationVisible("trip.gpx", true);
+    assert(displayed.size === 0,
+        "editing visibility overrode the active time range");
+    assert(manager.setTrackTimeVisible("trip.gpx", true) && displayed.size === 2,
+        "time range did not restore normal Track and outline together");
     assert(manager.setTrackPresentationVisible("trip.gpx", false),
         "normal Track presentation could not be hidden again");
     assert(displayed.size === 0,

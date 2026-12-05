@@ -206,6 +206,7 @@ function testView() {
 
     assert(view.element.matches("section.track-info"), "Track Info section missing");
     assert(view.state.getAttribute("aria-live") === "polite", "live status missing");
+    assert(view.editButton.disabled, "Edit action is enabled without a Track");
     assert(field(view, "displayName") === "—", "empty state value");
     assert(getComputedStyle(list).display === "none",
         "empty Track Info still reserves its detail list");
@@ -233,6 +234,12 @@ function testView() {
     }
 
     view.showEntry(entry());
+    let editCalls = 0;
+    view.setEditHandler(() => { editCalls += 1; });
+    view.setEditPresentation(true);
+    view.editButton.click();
+    assert(editCalls === 1 && !view.editButton.disabled,
+        "selected Track does not expose the direct Edit action");
     assert(field(view, "displayName") === "Morning Ride", "display name");
     assert(field(view, "folderPath") === "trips", "folder path");
     assert(field(view, "resolvedDate") !== "—", "resolved date");
@@ -266,6 +273,7 @@ function testView() {
     assert(field(view, "distance") === "—", "failed summary metrics shown");
 
     view.showUnavailable();
+    assert(view.editButton.disabled, "Edit action survived unavailable state");
     assert(field(view, "displayName") === "—" &&
         getComputedStyle(list).display === "none",
     "unavailable Track Info state not cleared or compacted");

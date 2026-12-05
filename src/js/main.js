@@ -49,6 +49,7 @@ import AppUpdateCoordinator from "./core/AppUpdateCoordinator.js";
 import OfflineMapsPanel from "./ui/OfflineMapsPanel.js";
 import TrackBlendModeControl from "./ui/TrackBlendModeControl.js";
 import TrackDayNightModeControl from "./ui/TrackDayNightModeControl.js";
+import TrackTimeFilterController from "./core/TrackTimeFilterController.js";
 
 window.addEventListener("DOMContentLoaded", () => {
 
@@ -142,6 +143,13 @@ window.addEventListener("DOMContentLoaded", () => {
         app.mapView.sidebarDisplayControls,
         offlineMapsPanel.element
     );
+    const trackTimeFilter = new TrackTimeFilterController({
+        discoveryCoordinator: app.trackDiscoveryCoordinator,
+        displayState: app.displayState,
+        eventBus: app.eventBus,
+        mapView: app.mapView
+    });
+    trackTimeFilter.attach(sidebarFixedControls);
     void offlineMapsController.attach();
     void offlineMapPackagesController.attach();
     const libraryDiagnostics = new LibraryDiagnosticsPanel();
@@ -443,6 +451,8 @@ window.addEventListener("DOMContentLoaded", () => {
             app.previousLibraryCoordinator.subscribePersistenceStatus(listener),
         refreshEditedFile: saved => editedFileRefresh.refreshVerifiedFile(saved),
         setSaveBusy: busy => app.toolbar.setFolderPickerBusy(busy),
+        setEditAvailability: available =>
+            app.trackDiscoveryCoordinator.trackInfo.setEditPresentation(available),
         isExternalBusy: () => Boolean(batchSimplification?.isBusy()) ||
             Boolean(driveLibrary?.isReadOnlyActive()),
         interactionRoot: app.workspace.querySelector(".sidebar-shell"),
@@ -461,6 +471,9 @@ window.addEventListener("DOMContentLoaded", () => {
     });
 
     editor.attach(app.mapView.element);
+    app.trackDiscoveryCoordinator.trackInfo.setEditHandler(
+        () => void editor.start()
+    );
 
     batchSimplification = new BatchSimplificationCoordinator({
         getEntries: scope => collectBatchEntries(app.treeView, scope),

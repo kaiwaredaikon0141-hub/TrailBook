@@ -131,7 +131,7 @@ async function run() {
     "GPS control is not a labelled platform-independent icon");
     assert(mobile
         ? fixture.controller.button.innerText.trim() === "" &&
-            inactiveFootprint[2] === 48 && inactiveFootprint[3] === 48
+            inactiveFootprint[2] === 56 && inactiveFootprint[3] === 56
         : fixture.controller.button.innerText.trim() !== "",
     "Current Location mobile icon-only or desktop label contract failed");
     if (mobile) {

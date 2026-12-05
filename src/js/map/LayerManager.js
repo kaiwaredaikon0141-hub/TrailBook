@@ -15,6 +15,7 @@ export default class LayerManager {
         this.onTrackClick = options.onTrackClick || null;
         this.layers = new Map();
         this.suppressedTrackPaths = new Set();
+        this.timeHiddenTrackPaths = new Set();
         this.selectedPath = null;
         this.focusedPath = null;
         this.trackDayNightEnabled = false;
@@ -24,7 +25,7 @@ export default class LayerManager {
 
         this.removeGPX(path, { preserveFocus: true });
 
-        const trackPresentationVisible = !this.suppressedTrackPaths.has(path);
+        const trackPresentationVisible = this.#isTrackPresentationVisible(path);
         const trackLayerGroup = L.layerGroup();
 
         if (trackPresentationVisible) trackLayerGroup.addTo(this.map);
@@ -258,15 +259,46 @@ export default class LayerManager {
     }
 
     setTrackPresentationVisible(path, visible) {
-
-        const entry = this.layers.get(path);
-        const nextVisible = Boolean(visible);
-
-        if (nextVisible) {
+        if (visible) {
             this.suppressedTrackPaths.delete(path);
         } else {
             this.suppressedTrackPaths.add(path);
         }
+
+        return this.#applyTrackPresentationVisibility(path);
+    }
+
+    setTrackTimeVisible(path, visible) {
+
+        if (visible) {
+            this.timeHiddenTrackPaths.delete(path);
+        } else {
+            this.timeHiddenTrackPaths.add(path);
+        }
+
+        return this.#applyTrackPresentationVisibility(path);
+    }
+
+    clearTrackTimeVisibility() {
+
+        if (this.timeHiddenTrackPaths.size === 0) return false;
+
+        const paths = [...this.timeHiddenTrackPaths];
+        this.timeHiddenTrackPaths.clear();
+        paths.forEach(path => this.#applyTrackPresentationVisibility(path));
+        return true;
+    }
+
+    #isTrackPresentationVisible(path) {
+
+        return !this.suppressedTrackPaths.has(path) &&
+            !this.timeHiddenTrackPaths.has(path);
+    }
+
+    #applyTrackPresentationVisibility(path) {
+
+        const entry = this.layers.get(path);
+        const nextVisible = this.#isTrackPresentationVisible(path);
 
         if (!entry || entry.trackPresentationVisible === nextVisible) {
             return false;

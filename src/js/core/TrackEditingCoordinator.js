@@ -23,6 +23,7 @@ export default class TrackEditingCoordinator {
         subscribeAvailabilityChanges = () => () => {},
         refreshEditedFile = async () => true,
         setSaveBusy = () => {},
+        setEditAvailability = () => {},
         isExternalBusy = () => false,
         interactionRoot = null,
         sourceLoader = new GPXEditingSourceLoader(),
@@ -50,6 +51,7 @@ export default class TrackEditingCoordinator {
         this.subscribeAvailabilityChanges = subscribeAvailabilityChanges;
         this.refreshEditedFile = refreshEditedFile;
         this.setSaveBusy = setSaveBusy;
+        this.setEditAvailability = setEditAvailability;
         this.isExternalBusy = isExternalBusy;
         this.interactionGuard = interactionGuard;
         this.sourceLoader = sourceLoader;
@@ -428,6 +430,7 @@ export default class TrackEditingCoordinator {
         this.#showWorkingState();
         this.setSaveBusy(true);
         this.panel.showSaving(session.source.sourceFileName);
+        let completedSave = false;
 
         try {
             const backup = await this.saveService.inspectBackup(
@@ -496,6 +499,7 @@ export default class TrackEditingCoordinator {
                     backupCreated: saved.backupCreated,
                     cleanupWarning: saved.cleanupWarning
                 });
+                completedSave = true;
             }
 
             return Object.freeze({ ...saved, refreshSucceeded });
@@ -508,6 +512,7 @@ export default class TrackEditingCoordinator {
         } finally {
             this.saving = false;
             this.setSaveBusy(false);
+            if (completedSave) this.done();
         }
     }
 
@@ -678,6 +683,7 @@ export default class TrackEditingCoordinator {
             this.editablePath = null;
         }
         this.panel.setEditingAvailable?.(false);
+        this.setEditAvailability(false);
 
         if (
             !mobile && selectedPath && context.directoryHandle &&
@@ -712,6 +718,7 @@ export default class TrackEditingCoordinator {
             this.editablePath = null;
         }
         this.panel.setEditingAvailable?.(editingAvailable);
+        this.setEditAvailability(editingAvailable);
         return editingAvailable;
     }
 

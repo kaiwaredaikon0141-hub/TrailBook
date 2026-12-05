@@ -219,17 +219,18 @@ function testMobileMapControlPresentation() {
             getComputedStyle(buildInfo).opacity === "1" &&
             statusStyle.pointerEvents === "none",
         "mobile status translucency faded text or blocked map interaction");
-        assert(Math.round(currentRect.width) === Math.round(drivingRect.width) &&
-            Math.round(currentRect.height) === Math.round(drivingRect.height) &&
-            Math.round(currentRect.width) === 48 &&
-            Math.round(currentRect.height) === 48 &&
-            currentStyle.padding === drivingStyle.padding &&
+        assert(Math.round(currentRect.width) === 56 &&
+            Math.round(currentRect.height) === 56 &&
+            Math.round(drivingRect.width) === 48 &&
+            Math.round(drivingRect.height) === 48 &&
+            Number.parseFloat(currentStyle.padding) >
+                Number.parseFloat(drivingStyle.padding) &&
             currentStyle.borderRadius === drivingStyle.borderRadius &&
             currentStyle.fontSize === drivingStyle.fontSize &&
             currentStyle.gap === drivingStyle.gap &&
-            currentPosition.querySelector("svg").getBoundingClientRect().width ===
+            currentPosition.querySelector("svg").getBoundingClientRect().width >
                 drivingButton.querySelector("svg").getBoundingClientRect().width,
-        "Driving and Current Location do not share one mobile control footprint");
+        "Current Location is not the larger mobile location target");
         assert(currentPosition.innerText.trim() === "" &&
             drivingButton.innerText.trim() === "" &&
             currentPosition.getAttribute("aria-label") === "Current Location" &&

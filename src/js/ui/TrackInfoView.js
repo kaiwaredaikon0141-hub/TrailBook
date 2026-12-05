@@ -23,12 +23,24 @@ export default class TrackInfoView {
                 .map(node => [node.dataset.trackInfoField, node])
         );
         this.focusButton = this.element.querySelector(".track-info-focus");
+        this.editButton = this.element.querySelector(".track-info-edit");
         this.focusButton.addEventListener("click", () => this.onFocusToggle?.());
+        this.editButton.addEventListener("click", () => this.onEdit?.());
         this.showEmpty();
     }
 
     setFocusToggleHandler(handler) {
         this.onFocusToggle = handler;
+    }
+
+    setEditHandler(handler) {
+
+        this.onEdit = handler;
+    }
+
+    setEditPresentation(available) {
+
+        this.editButton.disabled = !available;
     }
 
     setFocusPresentation(available, active) {
@@ -43,6 +55,7 @@ export default class TrackInfoView {
         this.element.classList.remove("has-track-info", "is-mobile-dismissed");
         this.state.textContent = "Trackを選択すると情報を表示します。";
         this.setFocusPresentation(false, false);
+        this.setEditPresentation(false);
         this.#setAllEmpty();
     }
 
@@ -59,6 +72,7 @@ export default class TrackInfoView {
         this.element.classList.remove("has-track-info", "is-mobile-dismissed");
         this.state.textContent = "このTrackの情報を表示できません。";
         this.setFocusPresentation(false, false);
+        this.setEditPresentation(false);
         this.#setAllEmpty();
     }
 
@@ -118,6 +132,7 @@ export default class TrackInfoView {
             <p class="track-info-state" aria-live="polite"></p>
             <button class="track-info-focus" type="button"
                 aria-pressed="false" disabled>選択Trackに集中</button>
+            <button class="track-info-edit" type="button" disabled>編集</button>
             <dl class="track-info-list">
                 <dt>名前</dt><dd data-track-info-field="displayName"></dd>
                 <dt>Folder</dt><dd data-track-info-field="folderPath"></dd>

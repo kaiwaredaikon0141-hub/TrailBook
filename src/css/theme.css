@@ -25,6 +25,8 @@
 
     --mobile-tracking-control-height:48px;
 
+    --mobile-current-position-control-size:56px;
+
     --mobile-driving-top:max(
         76px,
         calc(env(safe-area-inset-top) + 68px)
@@ -1625,6 +1627,19 @@ body.is-track-info-resizing{
     background:#fff;
 }
 
+.track-info-edit{
+
+    min-height:32px;
+
+    margin:0 0 8px 6px;
+
+    border:1px solid var(--border);
+
+    border-radius:4px;
+
+    background:#fff;
+}
+
 .track-info-focus[aria-pressed="true"],
 .mobile-track-focus[aria-pressed="true"]{
 
@@ -1673,6 +1688,82 @@ body.is-track-info-resizing{
 .track-info:not(.has-track-info) .track-info-focus{
 
     display:none;
+}
+
+.track-info:not(.has-track-info) .track-info-edit{
+
+    display:none;
+}
+
+.track-time-range{
+
+    box-sizing:border-box;
+
+    margin:8px 0;
+
+    padding:8px;
+
+    border:1px solid var(--border);
+
+    border-radius:6px;
+
+    background:rgba(255, 255, 255, 0.78);
+
+    font-size:12px;
+}
+
+.track-time-toggle{
+
+    display:flex;
+
+    align-items:center;
+
+    gap:6px;
+
+    font-weight:600;
+}
+
+.track-time-inputs{
+
+    display:grid;
+
+    gap:6px;
+
+    margin-top:8px;
+}
+
+.track-time-inputs label{
+
+    display:grid;
+
+    grid-template-columns:32px minmax(0, 1fr);
+
+    align-items:center;
+
+    column-gap:6px;
+}
+
+.track-time-inputs output{
+
+    grid-column:2;
+
+    color:#475569;
+}
+
+.track-time-inputs input{
+
+    grid-column:2;
+
+    width:100%;
+}
+
+.track-time-status{
+
+    min-height:16px;
+
+    margin:6px 0 0;
+
+    color:#64748b;
 }
 
 .track-info-list dt{
@@ -3249,7 +3340,8 @@ body.is-track-info-resizing{
 
     .sidebar-resize-handle,
     .track-info-resize-handle,
-    .track-editor{
+    .track-editor,
+    .track-time-range{
 
         display:none !important;
     }
@@ -3577,6 +3669,35 @@ body.is-track-info-resizing{
         display:none;
     }
 
+    .current-position-control{
+
+        width:var(--mobile-current-position-control-size);
+    }
+
+    .current-position-button{
+
+        width:var(--mobile-current-position-control-size);
+
+        min-width:var(--mobile-current-position-control-size);
+
+        max-width:var(--mobile-current-position-control-size);
+
+        height:var(--mobile-current-position-control-size);
+
+        min-height:var(--mobile-current-position-control-size);
+
+        max-height:var(--mobile-current-position-control-size);
+
+        padding:14px;
+    }
+
+    .current-position-button svg{
+
+        width:26px;
+
+        height:26px;
+    }
+
     .current-position-button[aria-pressed="true"],
     .driving-mode-button[aria-pressed="true"]{
 
@@ -3796,6 +3917,35 @@ body.is-track-info-resizing{
     .driving-mode-label{
 
         display:none;
+    }
+
+    .current-position-control{
+
+        width:var(--mobile-current-position-control-size);
+    }
+
+    .current-position-button{
+
+        width:var(--mobile-current-position-control-size);
+
+        min-width:var(--mobile-current-position-control-size);
+
+        max-width:var(--mobile-current-position-control-size);
+
+        height:var(--mobile-current-position-control-size);
+
+        min-height:var(--mobile-current-position-control-size);
+
+        max-height:var(--mobile-current-position-control-size);
+
+        padding:14px;
+    }
+
+    .current-position-button svg{
+
+        width:26px;
+
+        height:26px;
     }
 
     .current-position-button[aria-pressed="true"],

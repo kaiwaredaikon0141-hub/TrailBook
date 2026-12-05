@@ -376,6 +376,19 @@ export default class TrackDiscoveryCoordinator {
         return this.mode;
     }
 
+    getEntries() {
+
+        return this.index.getEntries();
+    }
+
+    async ensureEntries() {
+
+        if (!this.available) return [];
+
+        await this.#buildIndex({ force: true });
+        return this.index.getEntries();
+    }
+
     setMode(mode) {
 
         if (!this.available || (mode !== "folder" && mode !== "date")) {
@@ -395,11 +408,12 @@ export default class TrackDiscoveryCoordinator {
         return true;
     }
 
-    async #buildIndex() {
+    async #buildIndex({ force = false } = {}) {
 
         if (
             !this.available ||
-            (this.mode !== "date" && !this.filterService.isActive(this.activeFilter))
+            (!force && this.mode !== "date" &&
+                !this.filterService.isActive(this.activeFilter))
         ) {
             return;
         }
