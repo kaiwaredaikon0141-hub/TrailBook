@@ -45,8 +45,8 @@ export default class TrackCreationPanel {
         if (folders.some(folder => folder.path === previous)) this.folder.value = previous;
     }
 
-    show({ available, active, busy, count, ready, message }) {
-        this.element.hidden = !available && !active;
+    show({ available, active, busy, count, ready, message, visible = available || active }) {
+        this.element.hidden = !visible;
         this.buttons.get("start").disabled = !available || active || busy;
         this.buttons.get("undo").disabled = !active || busy || !count;
         this.buttons.get("calculate").disabled = !active || busy || count < 2;

@@ -480,6 +480,10 @@ window.addEventListener("DOMContentLoaded", () => {
     trackCreation = new TrackCreationCoordinator({
         mapView: app.mapView, eventBus: app.eventBus,
         getLibrary: () => app.currentLibrary,
+        getReconnectHandle: () => app.previousLibraryCoordinator.getRefreshHandle(),
+        prepareLibrary: () => libraryRefresh.refresh({ reason: "track-creation-reconnect", reconnect: true }),
+        subscribeAvailabilityChanges: listener =>
+            app.previousLibraryCoordinator.subscribePersistenceStatus(listener),
         getFolders: () => [...app.treeView.nodeMetadata.values()]
             .filter(metadata => metadata.kind === "folder")
             .map(metadata => ({ path: metadata.path, label: metadata.path || "Library直下" })),

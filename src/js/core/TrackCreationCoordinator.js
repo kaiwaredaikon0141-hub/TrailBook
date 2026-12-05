@@ -8,10 +8,13 @@ const MOBILE_QUERY = "(max-width: 768px), (max-height: 500px) and (pointer: coar
 export default class TrackCreationCoordinator {
     constructor({ mapView, eventBus, getLibrary, getFolders, onCreated,
         isExternalBusy = () => false, setBusy = () => {},
+        getReconnectHandle = () => null, prepareLibrary = async () => false,
+        subscribeAvailabilityChanges = () => {},
         routing = new TrackRouteService(), storage = new TrackCreationService(),
         panel = new TrackCreationPanel(), mobileMedia = matchMedia(MOBILE_QUERY) }) {
         Object.assign(this, { mapView, eventBus, getLibrary, getFolders, onCreated,
-            isExternalBusy, setBusy, routing, storage, panel, mobileMedia });
+            isExternalBusy, setBusy, routing, storage, panel, mobileMedia,
+            getReconnectHandle, prepareLibrary, subscribeAvailabilityChanges });
         this.active = false;
         this.busy = false;
         this.points = [];
@@ -48,6 +51,8 @@ export default class TrackCreationCoordinator {
             if (this.active && this.library !== this.getLibrary() && !this.saving) this.cancel();
             this.refresh();
         });
+        this.eventBus.on("library:provisional-state-changed", () => this.refresh());
+        this.subscribeAvailabilityChanges(() => this.refresh());
         this.mobileMedia.addEventListener("change", () => {
             if (this.mobileMedia.matches && !this.saving) this.cancel();
             this.refresh();
@@ -59,23 +64,55 @@ export default class TrackCreationCoordinator {
 
     refresh(message) {
         const library = this.getLibrary();
-        const available = !this.mobileMedia.matches && Boolean(library?.rootFolder?.handle?.getFileHandle) &&
-            !(library.capabilities?.readOnly ?? library.readOnly);
+        const writable = !(library?.capabilities?.readOnly ?? library?.readOnly);
+        const connected = Boolean(library?.rootFolder?.handle?.getFileHandle);
+        const reconnectable = Boolean(this.getReconnectHandle()?.getFileHandle);
+        const available = !this.mobileMedia.matches && writable && (connected || reconnectable);
         if (!this.active) this.panel.setFolders(available ? this.getFolders() : []);
         this.panel.show({ available, active: this.active, busy: this.busy,
-            count: this.points.length, ready: Boolean(this.route), message });
+            visible: !this.mobileMedia.matches,
+            count: this.points.length, ready: Boolean(this.route),
+            message: message ?? (!available
+                ? "新規作成には書き込み可能なLibraryを開いてください。"
+                : !connected ? "開始時に前回のLibraryへ再接続します。" : undefined) });
     }
 
-    start() {
-        const library = this.getLibrary();
+    async start() {
+        if (this.mobileMedia.matches || this.active || this.busy) return false;
         if (this.isExternalBusy()) {
             this.refresh("Track編集やLibrary更新を終了してから新規作成を開始してください。");
             return false;
+        }
+        let library = this.getLibrary();
+        if (!library?.rootFolder?.handle?.getFileHandle &&
+            this.getReconnectHandle()?.getFileHandle &&
+            !(library?.capabilities?.readOnly ?? library?.readOnly)) {
+            const request = ++this.requestId;
+            this.busy = true;
+            this.setBusy(true);
+            this.refresh("前回のLibraryへ再接続中…");
+            try {
+                await this.prepareLibrary();
+            } catch (error) {
+                this.refresh(`再接続できませんでした: ${error.message}`);
+                return false;
+            } finally {
+                this.busy = false;
+                this.setBusy(false);
+                this.refresh(this.panel.status.textContent);
+            }
+            if (request !== this.requestId || this.mobileMedia.matches) return false;
+            library = this.getLibrary();
+            if (!library?.rootFolder?.handle?.getFileHandle) {
+                this.refresh("Libraryへ再接続できませんでした。「ライブラリを変更」からFolderを開いてください。");
+                return false;
+            }
         }
         if (this.mobileMedia.matches || this.active ||
             !library?.rootFolder?.handle?.getFileHandle ||
             (library.capabilities?.readOnly ?? library.readOnly)) return false;
         this.library = library;
+        this.panel.setFolders(this.getFolders());
         this.active = true;
         this.points = [];
         this.route = null;

@@ -158,7 +158,7 @@ async function testWorkflow() {
                 return { fileName: "new.gpx" }; } }, onCreated: async () => { updates++; } });
         controller.attach(document.body);
         assert(fetches === 0 && writes === 0, "workflow startup side effects");
-        assert(controller.start() && !mapView.selectionInteractionEnabled, "creation mode did not lock selection");
+        assert(await controller.start() && !mapView.selectionInteractionEnabled, "creation mode did not lock selection");
         click({ latlng: points[0] }); click({ latlng: points[1] });
         assert(fetches === 0 && rendered.length > 0 && trackClicks === 0,
             "map clicks fetched, failed to preview, or leaked to existing Track selection");
@@ -171,16 +171,16 @@ async function testWorkflow() {
         assert(await controller.save() && writes === 1 && updates === 1 && !controller.active &&
             mapView.selectionInteractionEnabled, "save did not update Library/exit mode");
         media.matches = true; media.dispatchEvent(new Event("change"));
-        assert(!controller.start() && !await controller.calculate() && controller.panel.element.hidden,
+        assert(!await controller.start() && !await controller.calculate() && controller.panel.element.hidden,
             "mobile creation/routing was not blocked");
         media.matches = false; media.dispatchEvent(new Event("change"));
-        controller.start();
+        await controller.start();
         library = { rootFolder: { handle: new Directory() } };
         bus.emit("library:source-changed");
         assert(!controller.active, "Library switch did not discard draft");
         let resolve;
         controller.routing = { calculate: () => new Promise(done => { resolve = done; }) };
-        controller.start(); click({ latlng: points[0] }); click({ latlng: points[1] });
+        await controller.start(); click({ latlng: points[0] }); click({ latlng: points[1] });
         const pending = controller.calculate();
         controller.cancel();
         resolve(points);
@@ -207,7 +207,7 @@ async function testRealMap() {
         mobileMedia: { matches: false, addEventListener() {} },
         routing: { async calculate(values) { return values; } } });
     controller.attach(document.body);
-    controller.start();
+    await controller.start();
     const rect = element.getBoundingClientRect();
     for (const point of points) {
         const pixel = map.latLngToContainerPoint(point);
@@ -225,9 +225,51 @@ async function testRealMap() {
     map.remove(); element.remove();
 }
 
+async function testRestoredLibraryAvailability() {
+    const element = document.createElement("div");
+    element.style.cssText = "width:500px;height:400px";
+    document.body.append(element);
+    const map = L.map(element).setView([35, 135], 12);
+    let library = null, savedHandle = null, notify, reconnects = 0;
+    const realHandle = new Directory();
+    const controller = new TrackCreationCoordinator({
+        mapView: { map, setSelectionInteractionEnabled() {} }, eventBus: new EventBus(),
+        getLibrary: () => library, getFolders: () => [{ path: "", label: "Library直下" }],
+        onCreated: async () => {}, mobileMedia: { matches: false, addEventListener() {} },
+        getReconnectHandle: () => savedHandle,
+        subscribeAvailabilityChanges: callback => { notify = callback; },
+        prepareLibrary: async () => { reconnects++; library = { rootFolder: { handle: realHandle } }; }
+    });
+    controller.attach(document.body);
+    assert(!controller.panel.element.hidden && controller.panel.buttons.get("start").disabled,
+        "PC new Track entry disappeared before Library reconnection");
+    assert(reconnects === 0 && realHandle.requests === 0,
+        "startup reconnected or prompted without a user action");
+    savedHandle = realHandle;
+    notify();
+    assert(!controller.panel.buttons.get("start").disabled,
+        "persisted handle hydration did not update creation availability");
+    assert(await controller.start() && reconnects === 1 && controller.library === library,
+        "explicit Start did not reconnect the restored Library before drawing");
+    controller.cancel();
+    library = { rootFolder: { handle: realHandle }, readOnly: true };
+    controller.refresh();
+    assert(!controller.panel.element.hidden && controller.panel.buttons.get("start").disabled &&
+        !await controller.start(), "read-only Library bypassed the creation guard");
+    library = null;
+    controller.prepareLibrary = async () => false;
+    assert(!await controller.start() && !controller.active && !controller.busy,
+        "failed reconnection started a cached-only editing session");
+    assert(!controller.panel.buttons.get("start").disabled,
+        "failed reconnection left Start permanently disabled");
+    controller.panel.element.remove();
+    map.remove(); element.remove();
+}
+
 try {
     await testRouting(); await testStorage(); await testWorkflow();
     await testRealMap();
+    await testRestoredLibraryAvailability();
     output.textContent = `PASS: ${assertions} assertions`;
 } catch (error) {
     output.textContent = `FAIL after ${assertions} assertions\n${error.stack}`;
