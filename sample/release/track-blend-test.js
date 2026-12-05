@@ -101,8 +101,30 @@ async function testDarkRendering(map, renderer, manager) {
                 0, 0, canvas.width, canvas.height).data;
             let colorDelta = 0;
             let alphaDelta = 0;
+            let actualCoverage = 0;
+            let expectedCoverage = 0;
+            let interiorPixels = 0;
             let mismatch = "";
             for (let index = 0; index < actual.length; index += 4) {
+                actualCoverage += actual[index + 3];
+                expectedCoverage += expected[index + 3];
+                if (expected[index + 3] === 0) continue;
+                // Different Canvas blend backends rasterize fractional edge
+                // coverage differently. Compare colour/alpha on uniform stroke
+                // interiors, and independently protect total stroke coverage.
+                const pixel = index / 4;
+                const x = pixel % canvas.width;
+                const y = Math.floor(pixel / canvas.width);
+                if (x < 1 || y < 1 || x >= canvas.width - 1 || y >= canvas.height - 1) continue;
+                let interior = true;
+                for (let dx = -1; dx <= 1; dx++) {
+                    const neighbor = index + dx * 4;
+                    for (let channel = 0; channel < 4; channel++) {
+                        if (expected[neighbor + channel] !== expected[index + channel]) interior = false;
+                    }
+                }
+                if (!interior) continue;
+                interiorPixels++;
                 if (Math.abs(actual[index + 3] - expected[index + 3]) > 1 &&
                     !mismatch) mismatch = `${index / 4}: ` +
                     `${actual.slice(index, index + 4)} / ${expected.slice(index, index + 4)}`;
@@ -115,16 +137,19 @@ async function testDarkRendering(map, renderer, manager) {
                         expected[index + channel] * expected[index + 3] / 255));
                 }
             }
-            assert(colorDelta <= 3 && alphaDelta <= 1,
+            assert(interiorPixels > 0 && colorDelta <= 3 && alphaDelta <= 1,
                 `${label}: optimized dark rendering differs from multiply ` +
                 `(color=${colorDelta}, alpha=${alphaDelta}, ${mismatch})`);
+            assert(expectedCoverage > 0 &&
+                Math.abs(actualCoverage - expectedCoverage) / expectedCoverage < 0.01,
+            `${label}: optimized dark rendering changed stroke coverage`);
         };
         await compare("mixed colors/alpha/dashes");
-        assert(strokes >= styles.length && multiplies >= styles.length,
-            "dark Track redraw did not multiply overlapping Track pixels");
-        assert(getComputedStyle(renderer._container).filter === "none" &&
+        assert(strokes >= styles.length && multiplies === 0,
+            "dark Track redraw reintroduced expensive per-stroke multiply");
+        assert(getComputedStyle(renderer._container).filter === "invert(1)" &&
             getComputedStyle(map.getPane("tilePane")).filter === "none",
-        "dark presentation changes the basemap or leaves a canvas filter");
+        "dark Track-only presentation filter is missing or changes the basemap");
         assert(JSON.stringify({ geometry, styles }) === original,
             "dark rendering mutated GPX geometry or model styles");
 
@@ -163,8 +188,8 @@ async function testDarkRendering(map, renderer, manager) {
             "light mode kept dark presentation filter");
         renderer.setBlendMode("multiply");
         await compare("dark mode restored");
-        assert(multiplies >= styles.length,
-            "pan/zoom/style/mode changes lost dark Track compositing");
+        assert(multiplies === 0,
+            "pan/zoom/style/mode changes reintroduced per-stroke multiply");
     } finally {
         renderer._ctx.stroke = stroke;
         manager.clear();
@@ -213,6 +238,43 @@ async function testDarkSingleTrack(map, renderer, manager) {
     }
 }
 
+async function testDarkSingleTrackAlpha(map, renderer, manager) {
+    const reference = L.canvas({ tolerance: 6 }).addTo(map);
+    reference._container.style.visibility = "hidden";
+    try {
+        for (const style of [
+            { color: "#e53935", weight: 8, opacity: 0.55 },
+            { color: "rgba(20, 150, 60, 0.4)", weight: 6, opacity: 0.6 },
+            { color: "hsl(210, 60%, 50%)", weight: 4, opacity: 0.7 }
+        ]) {
+            renderer.setBlendMode("multiply");
+            manager.displayGPX("single-alpha.gpx", gpx(), style);
+            const line = L.polyline([[0, -5], [0, 5]], { ...style, renderer: reference }).addTo(map);
+            await nextPaint();
+            const canvas = renderer._container;
+            const actual = readPresentation(renderer).getImageData(0, 0, canvas.width, canvas.height).data;
+            const expected = readPresentation(reference).getImageData(0, 0, canvas.width, canvas.height).data;
+            let delta = 0, alphaDelta = 0, visiblePixels = 0;
+            for (let index = 0; index < actual.length; index += 4) {
+                if (expected[index + 3]) visiblePixels++;
+                alphaDelta = Math.max(alphaDelta, Math.abs(actual[index + 3] - expected[index + 3]));
+                for (let channel = 0; channel < 3; channel++) {
+                    delta = Math.max(delta, Math.abs(
+                        actual[index + channel] * actual[index + 3] / 255 -
+                        expected[index + channel] * expected[index + 3] / 255));
+                }
+            }
+            assert(visiblePixels > 0 && delta <= 3 && alphaDelta <= 1,
+                `unoverlapped ${style.color} opacity ${style.opacity} changed (color=${delta}, alpha=${alphaDelta})`);
+            manager.clear();
+            line.remove();
+        }
+    } finally {
+        manager.clear();
+        reference.remove();
+    }
+}
+
 async function testLargeDarkRedraw(renderer, manager) {
     const colors = ["#e53935", "#1e88e5", "#43a047", "#fb8c00",
         "#8e24aa", "#00897b", "#6d4c41", "#546e7a"];
@@ -241,7 +303,7 @@ async function testLargeDarkRedraw(renderer, manager) {
     try {
         renderer._redrawBounds = null;
         renderer._redraw();
-        assert(strokes === count && multiplies === count,
+        assert(strokes === count && multiplies === 0,
             `large dark redraw: strokes=${strokes}, multiply=${multiplies}`);
         assert(colorReads === 0,
             "warm dark redraw re-read pixels instead of reusing color styles");
@@ -470,6 +532,7 @@ async function run() {
     assert(pixel()[3] === 0, "cleared Track canvas is not transparent");
     await testDarkRendering(map, trackRenderer, manager);
     await testDarkSingleTrack(map, trackRenderer, manager);
+    await testDarkSingleTrackAlpha(map, trackRenderer, manager);
     await testLargeDarkRedraw(trackRenderer, manager);
     await testDayNightPresentation(map, trackRenderer, manager);
     map.remove();
