@@ -1,5 +1,6 @@
 import { validateRoutePoints } from "./TrackRouteService.js";
 import { isReservedLibraryFolderName } from "./LibraryReservedFolderPolicy.js";
+import GPXEditingSaveService from "./GPXEditingSaveService.js";
 
 function xml(value) {
     return String(value).replace(/[&<>"']/g, character => ({
@@ -9,12 +10,8 @@ function xml(value) {
 
 /** Creates only a new GPX under the chosen Library root; never edits a source. */
 export default class TrackCreationService {
-    async save({ rootHandle, folderPath = "", name, rideDate, points, isCurrent = () => true }) {
+    async save({ rootHandle, folderPath = "", rideDate, points, isCurrent = () => true }) {
         const geometry = validateRoutePoints(points);
-        const title = String(name || "").trim();
-        if (!title || title.length > 80 || /[<>:"/\\|?*\x00-\x1f]/.test(title) || /[. ]$/.test(title)) {
-            throw new Error("Track名を80文字以内で入力してください。ファイル名に使えない文字は使用できません。");
-        }
         if (!/^\d{4}-\d{2}-\d{2}$/.test(rideDate) ||
             !Number.isFinite(Date.parse(rideDate)) ||
             new Date(rideDate).toISOString().slice(0, 10) !== rideDate) {
@@ -33,13 +30,10 @@ export default class TrackCreationService {
         if (permission !== "granted") throw new Error("保存先への書き込みが許可されませんでした。");
         let folder = rootHandle;
         for (const part of parts) folder = await folder.getDirectoryHandle(part);
-        const fileName = `${rideDate.replaceAll("-", "_")}_${title}.gpx`;
-        try {
-            await folder.getFileHandle(fileName);
-            throw new Error("同名のGPXがあります。Track名を変更してください。");
-        } catch (error) {
-            if (error.name !== "NotFoundError") throw error;
-        }
+        const fileName = await new GPXEditingSaveService().resolveTargetFileName(
+            folder, null, `${rideDate.replaceAll("-", "_")}.gpx`
+        );
+        const title = fileName.slice(0, -4);
         if (!isCurrent()) throw new Error("Libraryが変更されたため保存を中止しました。");
         // The filename records a date, not an invented observation timestamp.
         const content = `<?xml version="1.0" encoding="UTF-8"?>\n` +

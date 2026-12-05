@@ -179,7 +179,7 @@ export default class TrackCreationCoordinator {
             if (request !== this.requestId || this.library !== this.getLibrary()) return false;
             this.route = route;
             this.#draw();
-            this.refresh("経路を確認し、Track名・走行日・保存先Folderを指定して保存してください。");
+            this.refresh("経路を確認し、走行日・保存先Folderを指定して保存してください。GPX名は走行日から自動生成します。");
             return true;
         } catch (error) {
             if (request === this.requestId) this.refresh(`経路を計算できませんでした: ${error.message}`);
@@ -204,7 +204,6 @@ export default class TrackCreationCoordinator {
             saved = await this.storage.save({
                 rootHandle: this.library.rootFolder.handle,
                 folderPath: this.panel.folder.value,
-                name: this.panel.name.value,
                 rideDate: this.panel.date.value,
                 points: this.route,
                 isCurrent: () => this.library === this.getLibrary()

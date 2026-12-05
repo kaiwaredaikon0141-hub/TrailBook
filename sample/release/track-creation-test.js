@@ -81,17 +81,17 @@ async function testStorage() {
     const folder = new Directory();
     root.folders.set("Trips", folder);
     const service = new TrackCreationService();
-    const input = { rootHandle: root, folderPath: "Trips", name: "Ride & test",
+    const input = { rootHandle: root, folderPath: "Trips",
         rideDate: "2026-10-03", points };
     assert(root.files.size === 0 && folder.files.size === 0, "storage autostart");
     const saved = await service.save(input);
-    assert(saved.path === "Trips/2026_10_03_Ride & test.gpx", "canonical relativePath/date filename");
+    assert(saved.path === "Trips/2026_10_03.gpx", "canonical relativePath/date filename");
     assert(root.files.size === 0 && folder.files.size === 1, "wrong destination folder");
     const file = await saved.fileHandle.getFile();
     const xml = await file.text();
     const doc = new DOMParser().parseFromString(xml, "application/xml");
-    assert(!doc.querySelector("parsererror") && doc.querySelector("name").textContent === input.name,
-        "XML escaping or name");
+    assert(!doc.querySelector("parsererror") && doc.querySelector("name").textContent === "2026_10_03",
+        "automatic GPX/Track name");
     assert(doc.querySelectorAll("trkpt").length === 2 && !doc.querySelector("time"),
         "route geometry or fabricated timestamp");
     assert(doc.querySelector("desc").textContent.includes(input.rideDate), "ride date not recorded");
@@ -101,18 +101,23 @@ async function testStorage() {
         summary.resolvedDate?.getMonth() === 9 && summary.resolvedDate?.getDate() === 3 &&
         summary.startTime === null && summary.endTime === null,
     "ride date is not indexed independently of point times");
-    await rejects(() => service.save(input), "same-name GPX overwritten");
-    assert(folder.writes === 1 && await (await saved.fileHandle.getFile()).text() === xml,
+    const second = await service.save(input);
+    const third = await service.save(input);
+    assert(second.fileName === "2026_10_03-02.gpx" && third.fileName === "2026_10_03-03.gpx",
+        "date filename collisions did not use the existing -02/-03 convention");
+    assert(new DOMParser().parseFromString(await (await second.fileHandle.getFile()).text(),
+        "application/xml").querySelector("trk > name").textContent === "2026_10_03-02",
+    "Track name differs from its collision-resolved GPX filename");
+    assert(folder.writes === 3 && await (await saved.fileHandle.getFile()).text() === xml,
         "collision changed original bytes");
     for (const folderPath of ["../Trips", "TrailBook_Backup", "Trips//bad"]) {
         await rejects(() => service.save({ ...input, folderPath }), "unsafe folder accepted");
     }
-    await rejects(() => service.save({ ...input, name: "../other" }), "unsafe name accepted");
     await rejects(() => service.save({ ...input, rideDate: "2026-02-30" }), "invalid date accepted");
-    await rejects(() => service.save({ ...input, name: "stale", isCurrent: () => false }), "stale Library wrote");
+    await rejects(() => service.save({ ...input, isCurrent: () => false }), "stale Library wrote");
     root.permission = "denied";
-    await rejects(() => service.save({ ...input, name: "denied" }), "denied permission wrote");
-    assert(folder.writes === 1 && root.requests === 1, "permission failure wrote or auto-requested permission");
+    await rejects(() => service.save(input), "denied permission wrote");
+    assert(folder.writes === 3 && root.requests === 1, "permission failure wrote or auto-requested permission");
     root.permission = "granted";
     const brokenFolder = new Directory(); root.folders.set("Broken", brokenFolder);
     const create = brokenFolder.getFileHandle.bind(brokenFolder);
@@ -157,6 +162,12 @@ async function testWorkflow() {
             storage: { async save(input) { writes++; assert(input.folderPath === "Trips", "UI folder lost");
                 return { fileName: "new.gpx" }; } }, onCreated: async () => { updates++; } });
         controller.attach(document.body);
+        assert(!controller.panel.element.querySelector(".creation-name"),
+            "new Track still requires a manual filename");
+        controller.panel.date.value = "2026-10-03";
+        controller.panel.date.dispatchEvent(new Event("input"));
+        assert(controller.panel.fileName.textContent === "2026_10_03.gpx",
+            "ride date did not update the automatic filename preview");
         assert(fetches === 0 && writes === 0, "workflow startup side effects");
         assert(await controller.start() && !mapView.selectionInteractionEnabled, "creation mode did not lock selection");
         click({ latlng: points[0] }); click({ latlng: points[1] });

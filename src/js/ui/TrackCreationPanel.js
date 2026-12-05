@@ -7,8 +7,9 @@ export default class TrackCreationPanel {
         this.element.innerHTML = `
             <summary>Trackを新規作成</summary>
             <p>地図を順にクリックして出発地・経由点・到着地を指定します（自動車向け道路経路）。</p>
-            <label>Track名 <input class="creation-name" maxlength="80" required></label>
             <label>走行日 <input class="creation-date" type="date" required></label>
+            <p>GPX名: <output class="creation-filename">走行日を指定してください</output><br>
+                同名の場合は -02、-03… を自動付与します。</p>
             <label>保存先Folder <select class="creation-folder"></select></label>
             <p>「経路を計算」で指定地点をFOSSGISへ送信します。実測時刻・速度は記録しません。</p>
             <div class="creation-actions">
@@ -22,8 +23,13 @@ export default class TrackCreationPanel {
             <p>経路: <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">FOSSGIS / OSRM</a> ·
                 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> ·
                 <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">地図を修正</a></p>`;
-        this.name = this.element.querySelector(".creation-name");
         this.date = this.element.querySelector(".creation-date");
+        this.fileName = this.element.querySelector(".creation-filename");
+        this.date.addEventListener("input", () => {
+            this.fileName.textContent = this.date.value
+                ? `${this.date.value.replaceAll("-", "_")}.gpx`
+                : "走行日を指定してください";
+        });
         this.folder = this.element.querySelector(".creation-folder");
         this.status = this.element.querySelector(".creation-status");
         this.buttons = new Map([...this.element.querySelectorAll("[data-create]")]
@@ -52,7 +58,7 @@ export default class TrackCreationPanel {
         this.buttons.get("calculate").disabled = !active || busy || count < 2;
         this.buttons.get("save").disabled = !active || busy || !ready;
         this.buttons.get("cancel").disabled = !active || busy;
-        [this.name, this.date, this.folder].forEach(input => { input.disabled = busy; });
+        [this.date, this.folder].forEach(input => { input.disabled = busy; });
         this.status.textContent = message ?? `${count}地点を指定済み`;
     }
 }
