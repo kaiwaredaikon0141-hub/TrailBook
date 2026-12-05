@@ -50,6 +50,7 @@ import OfflineMapsPanel from "./ui/OfflineMapsPanel.js";
 import TrackBlendModeControl from "./ui/TrackBlendModeControl.js";
 import TrackDayNightModeControl from "./ui/TrackDayNightModeControl.js";
 import TrackTimeFilterController from "./core/TrackTimeFilterController.js";
+import TrackCreationCoordinator from "./core/TrackCreationCoordinator.js";
 
 window.addEventListener("DOMContentLoaded", () => {
 
@@ -425,6 +426,7 @@ window.addEventListener("DOMContentLoaded", () => {
 
     let batchSimplification = null;
     let driveLibrary = null;
+    let trackCreation = null;
     const selectedTrackFileResolver = new SelectedTrackFileResolver();
     const editor = new TrackEditingCoordinator({
         eventBus: app.eventBus,
@@ -454,7 +456,7 @@ window.addEventListener("DOMContentLoaded", () => {
         setEditAvailability: available =>
             app.trackDiscoveryCoordinator.trackInfo.setEditPresentation(available),
         isExternalBusy: () => Boolean(batchSimplification?.isBusy()) ||
-            Boolean(driveLibrary?.isReadOnlyActive()),
+            Boolean(driveLibrary?.isReadOnlyActive()) || Boolean(trackCreation?.isBusy()),
         interactionRoot: app.workspace.querySelector(".sidebar-shell"),
         getFileEntry: path => {
             const entry = app.treeView.getFileEntries()
@@ -475,6 +477,24 @@ window.addEventListener("DOMContentLoaded", () => {
         () => void editor.start()
     );
 
+    trackCreation = new TrackCreationCoordinator({
+        mapView: app.mapView, eventBus: app.eventBus,
+        getLibrary: () => app.currentLibrary,
+        getFolders: () => [...app.treeView.nodeMetadata.values()]
+            .filter(metadata => metadata.kind === "folder")
+            .map(metadata => ({ path: metadata.path, label: metadata.path || "Library直下" })),
+        isExternalBusy: () => editor.isBusy() || Boolean(batchSimplification?.isBusy()) ||
+            Boolean(libraryRefresh.activeRefresh),
+        setBusy: busy => app.toolbar.setFolderPickerBusy(busy),
+        onCreated: async saved => {
+            const result = await libraryRefresh.refresh({ reason: "track-created", reconnect: true });
+            if (!result || !app.treeView.hasFile(saved.path)) throw new Error("Library refresh incomplete");
+            app.handleDisplayToggled({ path: saved.path, fileHandle: saved.fileHandle,
+                checked: true, preserveMapView: true, preserveSelection: true });
+        }
+    });
+    trackCreation.attach(sidebarFooter);
+
     batchSimplification = new BatchSimplificationCoordinator({
         getEntries: scope => collectBatchEntries(app.treeView, scope),
         getRootDirectoryHandle: () => app.currentLibrary?.rootFolder?.handle,
@@ -482,7 +502,7 @@ window.addEventListener("DOMContentLoaded", () => {
         isLibraryAvailable: () => supportsBatchSimplification(
             app.currentLibrary
         ),
-        isEditorBusy: () => editor.isBusy(),
+        isEditorBusy: () => editor.isBusy() || trackCreation.isBusy(),
         refreshSavedFile: saved => editedFileRefresh.refreshVerifiedFile(saved),
         setBusy: busy => app.toolbar.setFolderPickerBusy(busy)
     });
@@ -497,6 +517,7 @@ window.addEventListener("DOMContentLoaded", () => {
         config: app.config.googleDrive,
         canSwitchLibrary: () =>
             !editor.isBusy() &&
+            !trackCreation.isBusy() &&
             !batchSimplification.isBusy() &&
             app.librarySettingsCoordinator.prepareLibrarySwitch(),
         flushViewState: () => app.viewStateCoordinator.flush(),

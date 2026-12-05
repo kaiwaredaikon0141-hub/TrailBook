@@ -1640,6 +1640,36 @@ body.is-track-info-resizing{
     background:#fff;
 }
 
+.track-creation-panel{
+    margin:8px 0;
+    padding:8px;
+    border:1px solid var(--border);
+    border-radius:6px;
+    font-size:12px;
+    overflow-wrap:anywhere;
+}
+.track-creation-panel > label{
+    display:grid;
+    gap:4px;
+    margin:8px 0;
+}
+.track-creation-panel[open]{
+    max-height:min(420px, 50vh);
+    overflow-y:auto;
+}
+.track-creation-panel input,
+.track-creation-panel select{
+    box-sizing:border-box;
+    width:100%;
+    min-width:0;
+}
+.creation-actions{
+    display:flex;
+    flex-wrap:wrap;
+    gap:6px;
+}
+.creation-actions button{ min-height:32px; }
+
 .track-info-focus[aria-pressed="true"],
 .mobile-track-focus[aria-pressed="true"]{
 
@@ -3341,6 +3371,7 @@ body.is-track-info-resizing{
     .sidebar-resize-handle,
     .track-info-resize-handle,
     .track-editor,
+    .track-creation-panel,
     .track-time-range{
 
         display:none !important;
