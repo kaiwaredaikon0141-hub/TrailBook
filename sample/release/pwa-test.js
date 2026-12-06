@@ -14,6 +14,7 @@ import {
     updateBuildInfoElement
 } from "../../src/js/ui/BuildInfoView.js";
 import LibraryDiagnosticsPanel from "../../src/js/ui/LibraryDiagnosticsPanel.js";
+import { iconMarkup } from "../../src/js/ui/UIIcons.js";
 
 const output = document.getElementById("result");
 let assertions = 0;
@@ -100,6 +101,26 @@ async function testManifestAndAssets() {
     assert(manifest.icons.length === 4, "PWA icon count");
     assert(manifest.icons.every(icon => !icon.src.startsWith("/")),
         "absolute manifest icon URL");
+    assert(manifest.id === "./", "icon refresh changed installed app identity");
+    assert(manifest.icons.every(icon =>
+        new URL(icon.src, manifestUrl).searchParams.get("v") === "compass-1"),
+    "icon URLs did not change for installed-app update detection");
+    assert(manifest.theme_color === "#203e56", "launcher theme differs from the brand mark");
+    const faviconUrl = new URL("../../src/favicon.svg?v=compass-1", location.href);
+    const favicon = new DOMParser().parseFromString(
+        await fetch(faviconUrl).then(response => response.text()), "image/svg+xml"
+    );
+    const uiIcon = document.createElement("div");
+    uiIcon.innerHTML = iconMarkup("compass");
+    assert(favicon.querySelector("path").getAttribute("d") ===
+        uiIcon.querySelector("path").getAttribute("d"),
+    "launcher and in-app compass needles differ");
+    assert(["cx", "cy", "r"].every(attribute =>
+        favicon.querySelector("circle").getAttribute(attribute) ===
+        uiIcon.querySelector("circle").getAttribute(attribute)),
+    "launcher and in-app compass circles differ");
+    assert(favicon.querySelector("rect").getAttribute("fill") === manifest.theme_color,
+        "favicon background differs from the launcher theme");
 
     const icon192 = await fetch(new URL(
         `../../src/${manifest.icons[0].src}`, location.href
@@ -110,6 +131,8 @@ async function testManifestAndAssets() {
 
     assert(icon192.width === 192 && icon192.height === 192, "192 icon size");
     assert(icon512.width === 512 && icon512.height === 512, "512 icon size");
+    icon192.close();
+    icon512.close();
     assert(new Set(manifest.icons.map(icon => icon.src)).size === 4,
         "normal and maskable icons must use separate assets");
     for (const purpose of ["any", "maskable"]) {
@@ -122,18 +145,28 @@ async function testManifestAndAssets() {
             const bitmap = await createImageBitmap(await response.blob());
             assert(bitmap.width === size && bitmap.height === size,
                 `incorrect dimensions: ${icon.src}`);
+            const canvas = document.createElement("canvas");
+            canvas.width = canvas.height = size;
+            const context = canvas.getContext("2d");
+            context.drawImage(bitmap, 0, 0);
+            const pixels = context.getImageData(0, 0, size, size).data;
+            const isWhite = (x, y) => {
+                const offset = (Math.round(y) * size + Math.round(x)) * 4;
+                return pixels[offset] >= 240 && pixels[offset + 1] >= 240 &&
+                    pixels[offset + 2] >= 240 && pixels[offset + 3] === 255;
+            };
+            assert(isWhite(size / 2, size * 7 / 32) &&
+                isWhite(size * 19.5 / 32, size * 12.5 / 32),
+            `PNG does not render the compass circle and needle: ${icon.src}`);
+            assert(pixels[3] === (purpose === "maskable" ? 255 : 0),
+                `incorrect normal/maskable corner transparency: ${icon.src}`);
             if (purpose === "maskable") {
-                const canvas = document.createElement("canvas");
-                canvas.width = canvas.height = size;
-                const context = canvas.getContext("2d");
-                context.drawImage(bitmap, 0, 0);
-                const pixels = context.getImageData(0, 0, size, size).data;
                 let opaque = true, safe = true;
                 for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
                     const offset = (y * size + x) * 4;
                     opaque &&= pixels[offset + 3] === 255;
                     if (Math.hypot(x + 0.5 - size / 2, y + 0.5 - size / 2) > size * 0.4) {
-                        safe &&= pixels[offset] === 22 && pixels[offset + 1] === 78 && pixels[offset + 2] === 99;
+                        safe &&= pixels[offset] === 32 && pixels[offset + 1] === 62 && pixels[offset + 2] === 86;
                     }
                 }
                 assert(opaque, "maskable icon has transparent pixels");
@@ -147,6 +180,14 @@ async function testManifestAndAssets() {
         .then(response => response.text());
     assert(index.includes('href="manifest.webmanifest"'), "manifest link missing");
     assert(index.includes('name="theme-color"'), "theme color missing");
+    const indexDocument = new DOMParser().parseFromString(index, "text/html");
+    assert(indexDocument.querySelector('meta[name="theme-color"]').content === manifest.theme_color,
+        "browser theme color differs from the launcher theme");
+    assert(indexDocument.querySelector('link[rel="icon"]').getAttribute("href") ===
+        "favicon.svg?v=compass-1", "favicon still uses the old icon URL");
+    assert(indexDocument.querySelector('link[rel="apple-touch-icon"]').getAttribute("href") ===
+        manifest.icons.find(icon => icon.purpose === "maskable" && icon.sizes === "192x192").src,
+    "Apple touch icon must use the current opaque, full-bleed compass icon");
     assert(index.includes('src="trailbook.build.js"'), "build runtime missing");
     assert(
         index.indexOf('src="trailbook.build.js"') <
@@ -694,10 +735,11 @@ async function testServiceWorkerCache() {
         "vendor/leaflet/leaflet.css",
         "vendor/leaflet/leaflet.js",
         "vendor/protomaps-leaflet/protomaps-leaflet.js",
-        "icons/trailbook-192.png",
-        "icons/trailbook-512.png",
-        "icons/trailbook-maskable-192.png",
-        "icons/trailbook-maskable-512.png",
+        "favicon.svg?v=compass-1",
+        "icons/trailbook-192.png?v=compass-1",
+        "icons/trailbook-512.png?v=compass-1",
+        "icons/trailbook-maskable-192.png?v=compass-1",
+        "icons/trailbook-maskable-512.png?v=compass-1",
         "js/main.js"
     ];
 

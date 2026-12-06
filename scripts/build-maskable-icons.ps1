@@ -1,42 +1,57 @@
-# Deterministic rasterization of the existing favicon.svg artwork.
-# Only canvas/background/scale change; normal icons and favicon remain intact.
-Add-Type -AssemblyName System.Drawing
+# Export all PWA icons from favicon.svg. No network or third-party tooling.
+# Run on Windows: powershell -NoProfile -STA -ExecutionPolicy Bypass -File scripts/build-maskable-icons.ps1
+# The existing script name is retained; both normal and maskable assets are built.
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName WindowsBase, PresentationCore
 $iconDirectory = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../src/icons'))
-foreach ($size in 192, 512) {
-    $bitmap = [Drawing.Bitmap]::new($size, $size)
-    $graphics = [Drawing.Graphics]::FromImage($bitmap)
-    $graphics.Clear([Drawing.ColorTranslator]::FromHtml('#164e63'))
-    $graphics.SmoothingMode = [Drawing.Drawing2D.SmoothingMode]::AntiAlias
-    # Logo bounds in favicon coordinates: x=11..53, y~=13.3..54.
-    # Centre the artwork, then scale to fit well inside the radius-40% safe zone.
-    $scale = [single]($size / 64 * 0.72)
-    $graphics.TranslateTransform([single]($size / 2), [single]($size / 2))
-    $graphics.ScaleTransform($scale, $scale)
-    $graphics.TranslateTransform(-32, -33.65)
-    $ink = [Drawing.ColorTranslator]::FromHtml('#f8fafc')
-    $outline = [Drawing.Drawing2D.GraphicsPath]::new()
-    $outline.AddBezier(13,17,20,14,26,15,32,20)
-    $outline.AddBezier(32,20,38,15,44,14,51,17)
-    $outline.AddLine(51,17,51,49)
-    $outline.AddBezier(51,49,44,46,38,47,32,52)
-    $outline.AddBezier(32,52,26,47,20,46,13,49)
-    $outline.CloseFigure()
-    $pen = [Drawing.Pen]::new($ink, 4)
-    $pen.LineJoin = [Drawing.Drawing2D.LineJoin]::Round
-    $graphics.DrawPath($pen, $outline)
-    $pen.Dispose()
-    $route = [Drawing.Drawing2D.GraphicsPath]::new()
-    $route.AddLine(32,20,32,52)
-    $route.StartFigure()
-    $route.AddBezier(19,41,23,31,27,37,32,28)
-    $route.AddBezier(32,28,37,37,41,31,45,41)
-    $pen = [Drawing.Pen]::new($ink, 3)
-    $pen.StartCap = $pen.EndCap = [Drawing.Drawing2D.LineCap]::Round
-    $graphics.DrawPath($pen, $route)
-    $orange = [Drawing.SolidBrush]::new([Drawing.ColorTranslator]::FromHtml('#fb923c'))
-    $graphics.FillEllipse($orange, 15,37,8,8)
-    $graphics.FillEllipse($orange, 41,37,8,8)
-    $bitmap.Save((Join-Path $iconDirectory "trailbook-maskable-$size.png"), [Drawing.Imaging.ImageFormat]::Png)
-    $orange.Dispose(); $pen.Dispose(); $outline.Dispose(); $route.Dispose()
-    $graphics.Dispose(); $bitmap.Dispose()
+[xml]$source = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../src/favicon.svg') -Raw -Encoding UTF8
+$svg = $source.DocumentElement
+$rect = $svg.SelectSingleNode("*[local-name()='rect']")
+$mark = $svg.SelectSingleNode("*[local-name()='g']")
+$circle = $mark.SelectSingleNode("*[local-name()='circle']")
+$path = $mark.SelectSingleNode("*[local-name()='path']")
+$viewBox = $svg.GetAttribute('viewBox').Split(' ')
+if ($viewBox.Count -ne 4 -or $viewBox[0] -ne '0' -or $viewBox[1] -ne '0' -or
+    $viewBox[2] -ne $viewBox[3]) { throw 'Expected a square icon viewBox.' }
+$extent = [double]$viewBox[2]
+if ($mark.GetAttribute('transform') -notmatch '^translate\(([\d.]+) ([\d.]+)\)$') {
+    throw 'Expected one translated compass group.'
+}
+$offsetX = [double]$Matches[1]
+$offsetY = [double]$Matches[2]
+$background = [Windows.Media.SolidColorBrush]::new(
+    [Windows.Media.ColorConverter]::ConvertFromString($rect.GetAttribute('fill')))
+$ink = [Windows.Media.SolidColorBrush]::new(
+    [Windows.Media.ColorConverter]::ConvertFromString($mark.GetAttribute('stroke')))
+$pen = [Windows.Media.Pen]::new($ink, [double]$mark.GetAttribute('stroke-width'))
+$pen.StartLineCap = $pen.EndLineCap = [Windows.Media.PenLineCap]::Round
+$pen.LineJoin = [Windows.Media.PenLineJoin]::Round
+$needle = [Windows.Media.Geometry]::Parse($path.GetAttribute('d'))
+
+foreach ($purpose in 'any', 'maskable') {
+    foreach ($size in 192, 512) {
+        $visual = [Windows.Media.DrawingVisual]::new()
+        $drawing = $visual.RenderOpen()
+        $drawing.PushTransform([Windows.Media.ScaleTransform]::new($size / $extent, $size / $extent))
+        $radius = if ($purpose -eq 'maskable') { 0 } else { [double]$rect.GetAttribute('rx') }
+        $drawing.DrawRoundedRectangle($background, $null,
+            [Windows.Rect]::new(0, 0, $extent, $extent), $radius, $radius)
+        $drawing.PushTransform([Windows.Media.TranslateTransform]::new($offsetX, $offsetY))
+        $drawing.DrawEllipse($null, $pen,
+            [Windows.Point]::new([double]$circle.GetAttribute('cx'), [double]$circle.GetAttribute('cy')),
+            [double]$circle.GetAttribute('r'), [double]$circle.GetAttribute('r'))
+        $drawing.DrawGeometry($null, $pen, $needle)
+        $drawing.Pop()
+        $drawing.Pop()
+        $drawing.Close()
+        $bitmap = [Windows.Media.Imaging.RenderTargetBitmap]::new(
+            $size, $size, 96, 96, [Windows.Media.PixelFormats]::Pbgra32)
+        $bitmap.Render($visual)
+        $encoder = [Windows.Media.Imaging.PngBitmapEncoder]::new()
+        $encoder.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($bitmap))
+        $name = if ($purpose -eq 'maskable') { "trailbook-maskable-$size.png" } else { "trailbook-$size.png" }
+        $stream = [IO.File]::Open((Join-Path $iconDirectory $name), [IO.FileMode]::Create)
+        try { $encoder.Save($stream) } finally { $stream.Dispose() }
+        Write-Output "Built $name ($size x $size)"
+    }
 }
