@@ -271,7 +271,6 @@ export default class TreeView {
                 class="gpx-display-toggle"
                 type="checkbox"
             >
-            <span class="tree-icon" aria-hidden="true">●</span>
             <span class="tree-color-indicator" aria-hidden="true"></span>
             <span class="tree-label"></span>
         `;

@@ -2244,21 +2244,6 @@ body.is-track-info-resizing{
     height:15px;
 }
 
-.gpx-file .tree-icon{
-    font-size:0;
-}
-
-.gpx-file .tree-icon::before{
-    content:"";
-    display:inline-block;
-    width:8px;
-    height:11px;
-    border:1.4px solid currentColor;
-    border-radius:3px;
-    opacity:0.55;
-    vertical-align:middle;
-}
-
 .gpx-display-toggle{
 
     flex:0 0 auto;

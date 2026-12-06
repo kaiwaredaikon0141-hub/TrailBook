@@ -80,6 +80,11 @@ async function run() {
 
     const row = app.treeView.fileNodes.get("2026_12_06.gpx");
     const checkbox = row.querySelector("input");
+    assert(!row.querySelector(".tree-icon") &&
+        checkbox.nextElementSibling.classList.contains("tree-color-indicator"),
+    "GPX row contains a redundant file icon or lost its color indicator");
+    assert(app.treeView.folderNodes.get("").querySelector(".tree-icon"),
+        "removing the file icon also removed the Folder expand indicator");
     let changes = 0;
     app.eventBus.on("gpx:display-toggled", () => { changes += 1; });
     checkbox.click();
