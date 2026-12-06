@@ -1,3 +1,5 @@
+import { iconMarkup } from "./UIIcons.js";
+
 export default class Toolbar {
 
     constructor(version) {
@@ -39,7 +41,8 @@ export default class Toolbar {
 
         header.innerHTML = `
             <div class="toolbar-title">
-                🧭 TrailBook
+                <span class="toolbar-brand-mark">${iconMarkup("compass")}</span>
+                <span>TrailBook</span>
             </div>
 
             <div class="toolbar-actions">
@@ -47,7 +50,7 @@ export default class Toolbar {
                     サイドバー
                 </button>
                 <button id="pick-folder" type="button">
-                    📁 端末からライブラリを開く
+                    ${iconMarkup("folder")} 端末からライブラリを開く
                 </button>
                 <input id="pick-folder-directory" class="folder-directory-input"
                     type="file" webkitdirectory multiple hidden
@@ -116,17 +119,12 @@ export default class Toolbar {
         this.mobileLayout = Boolean(mobile);
 
         if (!this.mobileLayout) {
-            this.sidebarToggleButton.textContent = "サイドバー";
+            this.sidebarToggleButton.innerHTML = `${iconMarkup("sidebar")}サイドバー`;
             this.sidebarToggleButton.setAttribute("aria-label", "サイドバー");
             return;
         }
 
-        this.sidebarToggleButton.innerHTML = `
-            <svg class="mobile-library-icon" viewBox="0 0 24 24"
-                aria-hidden="true" focusable="false">
-                <path d="M3 6.5h7l2 2h9v10H3z"></path>
-            </svg>
-        `;
+        this.sidebarToggleButton.innerHTML = iconMarkup("folder", "mobile-library-icon");
         this.sidebarToggleButton.setAttribute("aria-label", "ライブラリ");
         this.sidebarToggleButton.title = "ライブラリ";
     }

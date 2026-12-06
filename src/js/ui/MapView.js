@@ -6,6 +6,7 @@ import BasemapProviderRegistry, {
     DEFAULT_BASE_MAP
 } from "../services/BasemapProviderRegistry.js";
 import BasemapLayerFactory from "./BasemapLayerFactory.js";
+import { iconMarkup } from "./UIIcons.js";
 
 const DEFAULT_MAP_DISPLAY_MODE = "color";
 const MAP_DISPLAY_MODES = new Set([
@@ -840,20 +841,10 @@ export default class MapView {
             </div>
             <div class="mobile-map-controls" aria-label="地図表示設定">
                 <button class="mobile-base-map-toggle" type="button">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"
-                        focusable="false">
-                        <path d="M3 6.5 8 4l8 3 5-2.5v13L16 20l-8-3-5 2.5z"></path>
-                        <path d="M8 4v13M16 7v13"></path>
-                    </svg>
+                    ${iconMarkup("map")}
                 </button>
                 <button class="mobile-map-mode-toggle" type="button">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"
-                        focusable="false">
-                        <circle cx="12" cy="12" r="4"></circle>
-                        <path d="M12 2v2M12 20v2M2 12h2M20 12h2
-                            M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4
-                            M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"></path>
-                    </svg>
+                    ${iconMarkup("contrast")}
                 </button>
             </div>
             <div class="map-canvas" role="application" aria-label="GPX地図"></div>

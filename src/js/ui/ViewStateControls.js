@@ -1,5 +1,6 @@
 import SidebarResizeHandle from "./SidebarResizeHandle.js";
 import TrackInfoResizeHandle from "./TrackInfoResizeHandle.js";
+import { iconMarkup } from "./UIIcons.js";
 
 const SIDEBAR_ID = "trailbook-sidebar";
 const STATUS_ID = "view-state-status";
@@ -89,7 +90,7 @@ export default class ViewStateControls {
         this.sidebarCloseButton = document.createElement("button");
         this.sidebarCloseButton.className = "mobile-sidebar-close";
         this.sidebarCloseButton.type = "button";
-        this.sidebarCloseButton.textContent = "閉じる";
+        this.sidebarCloseButton.innerHTML = iconMarkup("close");
         this.sidebarCloseButton.setAttribute("aria-label", "Library sidebarを閉じる");
         this.sidebar.prepend(this.sidebarCloseButton);
         this.backdrop = document.createElement("button");

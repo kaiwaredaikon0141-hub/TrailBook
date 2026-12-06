@@ -1336,8 +1336,9 @@ async function run() {
     assert(colorControl.getResolvedFolderColor("Trips") === "#445566",
         "inherited Folder presentation color is not authoritative");
 
-    if (matchMedia("(max-width:768px)").matches) {
+    if (matchMedia("(max-width:768px), (max-height:500px) and (pointer:coarse)").matches) {
         const probe = createMobileSidebarProbe();
+        const shortScreen = matchMedia("(max-height:500px) and (pointer:coarse)").matches;
         const flow = [
             probe.close, probe.fixed, probe.sidebar,
             probe.diagnosticsPanel.element
@@ -1353,7 +1354,8 @@ async function run() {
             flow[1].bottom <= flow[2].top + 1 &&
             flow[2].bottom <= flow[3].top + 1,
         "mobile Sidebar sections overlap vertically");
-        assert(probe.sidebar.scrollHeight > probe.sidebar.clientHeight,
+        const scrollContainer = shortScreen ? probe.shell : probe.sidebar;
+        assert(scrollContainer.scrollHeight > scrollContainer.clientHeight,
             "1122-row Folder Tree is not vertically scrollable");
         assert(probe.shell.scrollWidth <= probe.shell.clientWidth + 1 &&
             probe.sidebar.scrollWidth <= probe.sidebar.clientWidth + 1,
@@ -1365,9 +1367,9 @@ async function run() {
                 row.querySelector(".folder-color-readonly")
             ).display),
         "mobile color editor was not replaced by the read-only indicator");
-        assert(getComputedStyle(probe.shell).overflowY === "hidden" &&
-            getComputedStyle(probe.sidebar).overflowY === "auto",
-        "mobile shell or dedicated Tree scrolling contract is inactive");
+        assert(getComputedStyle(probe.shell).overflowY === (shortScreen ? "auto" : "hidden") &&
+            getComputedStyle(probe.sidebar).overflowY === (shortScreen ? "visible" : "auto"),
+        "responsive single-scroll Library contract is inactive");
         assert(!probe.diagnostic.open,
             "mobile Library diagnostics are not collapsed by default");
         assert(probe.refreshDiagnostic.open && probe.fastRestoreDiagnostic.open &&

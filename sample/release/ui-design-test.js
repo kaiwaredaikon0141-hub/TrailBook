@@ -1,0 +1,174 @@
+import App from "../../src/js/core/App.js";
+import Folder from "../../src/js/models/Folder.js";
+import Library from "../../src/js/models/Library.js";
+import LibraryMaintenancePanel from "../../src/js/ui/LibraryMaintenancePanel.js";
+import LibraryDiagnosticsPanel from "../../src/js/ui/LibraryDiagnosticsPanel.js";
+import OfflineMapsPanel from "../../src/js/ui/OfflineMapsPanel.js";
+import { iconMarkup } from "../../src/js/ui/UIIcons.js";
+
+const output = document.getElementById("result");
+let assertions = 0;
+function assert(condition, message) {
+    assertions += 1;
+    if (!condition) throw new Error(message);
+}
+const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+
+async function run() {
+    // Real components and layout, without initialization, file access or map requests.
+    const app = new App();
+    app.createComponents();
+    app.createLayout();
+    const shell = app.workspace.querySelector(".sidebar-shell");
+    const footer = document.createElement("div");
+    footer.className = "library-sidebar-footer";
+    const maintenance = new LibraryMaintenancePanel(app.eventBus);
+    const diagnostics = new LibraryDiagnosticsPanel();
+    maintenance.attachViewStateControls(app.viewStateControls);
+    diagnostics.attachPreviousLibrary(app.libraryAccessPanel.previousLibraryStatus);
+    diagnostics.attachLibraryRefresh(app.libraryAccessPanel.libraryRefreshDiagnostic);
+    diagnostics.attachFastRestore(app.displaySnapshotCoordinator.diagnosticElement);
+    footer.append(maintenance.element, diagnostics.element);
+    shell.append(footer);
+    const offline = new OfflineMapsPanel();
+    shell.querySelector(".sidebar-fixed-controls").append(
+        app.mapView.sidebarDisplayControls, offline.element
+    );
+    app.librarySettingsPanel.setAvailable(true);
+    app.libraryAccessPanel.showInitial();
+    app.searchView.setAvailable(true);
+    app.trackDiscoveryCoordinator.available = true;
+    app.trackDiscoveryCoordinator.controls.querySelectorAll("button")
+        .forEach(button => { button.disabled = false; });
+
+    const root = new Folder("GPXLog", { name: "GPXLog", kind: "directory" });
+    root.gpxFiles = ["2026_12_06.gpx", "2026_11_23.gpx"].map(name => ({
+        kind: "file", name,
+        getFile() { throw new Error("UI must not read GPX files"); }
+    }));
+    await app.treeView.render(new Library("GPXLog", root, 1, 2));
+    app.libraryAccessPanel.hide();
+    const mobile = matchMedia(
+        "(max-width:768px), (max-height:500px) and (pointer:coarse)"
+    ).matches;
+    app.viewStateControls.setSidebarOpen(true, { allowMobileOpen: true });
+    await frame();
+    await new Promise(resolve => setTimeout(resolve, 200));
+    assert(shell.getBoundingClientRect().left >= 0,
+        "sidebar did not open for visual verification");
+
+    for (const name of ["compass", "folder", "sidebar", "close", "map", "contrast",
+        "driving", "location", "calendar"]) {
+        const host = document.createElement("div");
+        host.innerHTML = iconMarkup(name);
+        const svg = host.querySelector("svg");
+        assert(svg?.getAttribute("viewBox") === "0 0 24 24", `${name}: icon grid`);
+        assert(svg.getAttribute("aria-hidden") === "true" &&
+            svg.getAttribute("focusable") === "false", `${name}: decorative icon`);
+        assert(!host.querySelector("image, use, script"), `${name}: external dependency`);
+    }
+    assert(getComputedStyle(document.body).fontFamily.includes("Yu Gothic UI"),
+        "Japanese UI font stack missing");
+    assert(!document.querySelector('link[href*="fonts.googleapis"]'),
+        "UI requires an external font service");
+    assert(app.toolbar.element.querySelector(".toolbar-brand-mark .tb-icon"),
+        "original compass mark missing");
+    assert(app.toolbar.sidebarToggleButton.getAttribute("aria-label"),
+        "Library action lost its accessible name");
+    assert(getComputedStyle(app.toolbar.sidebarToggleButton.querySelector("svg"))
+        .pointerEvents === "none", "decorative icon intercepts input");
+
+    const row = app.treeView.fileNodes.get("2026_12_06.gpx");
+    const checkbox = row.querySelector("input");
+    let changes = 0;
+    app.eventBus.on("gpx:display-toggled", () => { changes += 1; });
+    checkbox.click();
+    assert(checkbox.checked && changes === 1, "native checkbox ON no longer works");
+    checkbox.click();
+    assert(!checkbox.checked && changes === 2, "native checkbox OFF no longer works");
+    app.treeView.setSelectedPath("2026_12_06.gpx");
+    assert(row.getAttribute("aria-selected") === "true", "selected row ARIA lost");
+    assert(getComputedStyle(row).backgroundColor === "rgb(234, 241, 255)" &&
+        getComputedStyle(row).color === "rgb(23, 72, 155)",
+    "selected row no longer uses the legible blue presentation");
+    app.treeView.setDisplayLoaded("2026_12_06.gpx", "#2563eb");
+    app.treeView.setDisplayChecked("2026_12_06.gpx", true);
+    assert(getComputedStyle(row).boxShadow.includes("rgb(37, 99, 235)"),
+        "displayed selected row lost its accent marker");
+    app.treeView.setDisplayError("2026_11_23.gpx");
+    assert(getComputedStyle(app.treeView.fileNodes.get("2026_11_23.gpx")).color ===
+        "rgb(180, 35, 24)", "error state lost its distinct presentation");
+
+    const modeButtons = [...app.trackDiscoveryCoordinator.controls.children];
+    assert(modeButtons.every(button => button.querySelector(".tb-icon")),
+        "Folder/Date navigation icons missing");
+    assert(Math.abs(modeButtons[0].getBoundingClientRect().width -
+        modeButtons[1].getBoundingClientRect().width) < 1, "unequal navigation tabs");
+    const summaries = [maintenance.disclosure, diagnostics.disclosure,
+        offline.element.querySelector(".offline-maps-disclosure")];
+    for (const disclosure of summaries) {
+        assert(!disclosure.open, "utility section expanded by redesign");
+        disclosure.querySelector("summary").click();
+        assert(disclosure.open, "utility disclosure cannot open");
+        disclosure.querySelector("summary").click();
+        assert(!disclosure.open, "utility disclosure cannot close");
+    }
+    assert(shell.scrollWidth <= shell.clientWidth + 1, "sidebar clips horizontally");
+    assert(getComputedStyle(shell).backdropFilter === "none", "costly sidebar blur added");
+    if (mobile) {
+        assert(getComputedStyle(app.toolbar.element.querySelector(".toolbar-title"))
+            .display === "none", "brand intrudes on the mobile map");
+        assert(app.toolbar.sidebarToggleButton.getBoundingClientRect().width === 48,
+            "mobile Library control changed footprint");
+        assert(row.getBoundingClientRect().height >= 44, "Tree touch target shrank");
+        assert(shell.querySelector(".sidebar").clientHeight >= 44,
+            "mobile controls leave no usable Tree area");
+        const close = app.viewStateControls.sidebarCloseButton;
+        const closeRect = close.getBoundingClientRect();
+        assert(document.elementFromPoint(closeRect.x + closeRect.width / 2,
+            closeRect.y + closeRect.height / 2) === close,
+        "sidebar title or decoration intercepts the close action");
+        assert(summaries.every(disclosure =>
+            disclosure.querySelector("summary").getBoundingClientRect().height >= 44),
+        "utility touch target shrank");
+        const shortScreen = matchMedia("(max-height:500px) and (pointer:coarse)").matches;
+        assert(getComputedStyle(shell).overflowY === (shortScreen ? "auto" : "hidden") &&
+            getComputedStyle(shell.querySelector(".sidebar")).overflowY ===
+                (shortScreen ? "visible" : "auto"),
+        "responsive single-scroll Library contract changed");
+        if (shortScreen) {
+            assert(shell.scrollHeight > shell.clientHeight,
+                "short Library cannot scroll past its controls");
+            row.scrollIntoView({ block: "center" });
+            const rect = checkbox.getBoundingClientRect();
+            assert(document.elementFromPoint(rect.x + rect.width / 2,
+                rect.y + rect.height / 2) === checkbox,
+            "landscape Tree checkbox is not reachable by scrolling");
+            shell.scrollTop = 0;
+        }
+    } else {
+        app.toolbar.setFolderPickerMode("file-list");
+        assert(app.toolbar.pickFolderButton.hidden,
+            "FileList mode reveals the directory-handle action");
+        app.toolbar.setFolderPickerMode("directory-handle");
+        assert(!app.toolbar.pickFolderButton.hidden,
+            "directory-handle action was not restored");
+        const actionProbe = document.createElement("button");
+        app.toolbar.element.querySelector(".toolbar-actions").append(actionProbe);
+        actionProbe.hidden = true;
+        assert(getComputedStyle(actionProbe).display === "none",
+            "new button styling overrides hidden controls");
+        actionProbe.hidden = false;
+        assert(getComputedStyle(actionProbe).display !== "none",
+            "visible toolbar action disappeared");
+        actionProbe.remove();
+        assert(row.getBoundingClientRect().height >= 32, "desktop Tree density regressed");
+    }
+    output.textContent = `PASS: ${assertions} assertions`;
+}
+
+try { await run(); }
+catch (error) {
+    output.textContent = `FAIL after ${assertions} assertions: ${error.stack || error}`;
+    throw error;
+}

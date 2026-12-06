@@ -1,4 +1,5 @@
 import ScreenWakeLockService from "../services/ScreenWakeLockService.js";
+import { iconMarkup } from "../ui/UIIcons.js";
 
 const MOBILE_QUERY =
     "(max-width: 768px), (max-width: 1366px) and (pointer: coarse)";
@@ -121,10 +122,7 @@ export default class DrivingModeController {
             <button class="driving-mode-button" type="button"
                 aria-pressed="false" aria-label="走行中モードを開始"
                 title="走行中モードを開始" aria-describedby="driving-mode-status">
-                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                    <path d="M8 3h8l2 18H6L8 3z"></path>
-                    <path d="M12 5v4M12 13v4"></path>
-                </svg>
+                ${iconMarkup("driving")}
                 <span class="driving-mode-label">走行中</span>
             </button>
             <span id="driving-mode-status" class="driving-mode-status"

@@ -5,6 +5,7 @@ import DateTreeView from "../ui/DateTreeView.js";
 import FolderTreeFilterProjection from "../ui/FolderTreeFilterProjection.js";
 import TrackInfoCoordinator from "./TrackInfoCoordinator.js";
 import MobileTrackDatePopover from "../ui/MobileTrackDatePopover.js";
+import { iconMarkup } from "../ui/UIIcons.js";
 
 const MOBILE_QUERY =
     "(max-width: 768px), (max-height: 500px) and (pointer: coarse)";
@@ -653,8 +654,8 @@ export default class TrackDiscoveryCoordinator {
         group.setAttribute("role", "group");
         group.setAttribute("aria-label", "Library表示");
         group.innerHTML = `
-            <button type="button" data-discovery-mode="folder">Folder</button>
-            <button type="button" data-discovery-mode="date">Date</button>
+            <button type="button" data-discovery-mode="folder">${iconMarkup("folder")} Folder</button>
+            <button type="button" data-discovery-mode="date">${iconMarkup("calendar")} Date</button>
         `;
         group.addEventListener("click", event => {
             const button = event.target.closest("[data-discovery-mode]");
