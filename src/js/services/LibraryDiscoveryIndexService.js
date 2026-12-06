@@ -166,11 +166,12 @@ export default class LibraryDiscoveryIndexService {
         return this.entries.get(relativePath) || null;
     }
 
-    loadEntry(relativePath, { isCurrent = null } = {}) {
+    loadEntry(relativePath, { isCurrent = null, refreshIncomplete = false } = {}) {
 
         const existing = this.getEntry(relativePath);
 
-        if (existing) {
+        if (existing && (!refreshIncomplete || existing.metadataComplete !== false ||
+            this.sourceResolver?.resolve(relativePath)?.status !== "ready")) {
             return Promise.resolve(existing);
         }
 

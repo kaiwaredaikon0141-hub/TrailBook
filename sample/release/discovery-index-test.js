@@ -6,7 +6,9 @@ import GeometryCacheRepository from "../../src/js/services/GeometryCacheReposito
 import GPXGeometryLoader from "../../src/js/services/GPXGeometryLoader.js";
 import GPXParser from "../../src/js/services/GPXParser.js";
 import LibraryDiscoveryIndexService from "../../src/js/services/LibraryDiscoveryIndexService.js";
-import TrackSummaryBuilder from "../../src/js/services/TrackSummaryBuilder.js";
+import TrackSummaryBuilder, {
+    resolveTrackDisplayDate
+} from "../../src/js/services/TrackSummaryBuilder.js";
 
 const output = document.getElementById("result");
 let assertions = 0;
@@ -680,8 +682,106 @@ async function testIncompleteGeometrySummaryRepair() {
         "reopening complete metadata reparsed GPX or wrote the source file");
 }
 
+function testRestoredDisplayDateFallbacks() {
+    const dateKey = date => date ? [date.getFullYear(),
+        String(date.getMonth() + 1).padStart(2, "0"),
+        String(date.getDate()).padStart(2, "0")].join("-") : null;
+    const restoreCases = [
+        [{ originalFileName: "2026_12_05.gpx" }, null, "2026-12-05"],
+        [{ originalFileName: "20261011-081431.gpx" }, null, "2026-10-11"],
+        [{ originalFileName: "2022_1229-2022_1230.gpx" }, null, "2022-12-29"],
+        [{ originalFileName: "2011_01_30-02_03.gpx" }, null, "2011-01-30"],
+        [{ originalFileName: "undated.gpx" }, "trips/2026_12_06.gpx", "2026-12-06"],
+        [{ resolvedDate: Date.parse("2026-11-01T01:00:00Z") }, null, "2026-11-01"],
+        [{ resolvedDate: "2026-11-02T01:00:00Z" }, null, "2026-11-02"],
+        [{ startTime: new Date("2026-11-03T01:00:00Z") }, null, "2026-11-03"],
+        [{ lastModified: Date.parse("2026-11-04T01:00:00Z") }, null, "2026-11-04"],
+        [{ originalFileName: "2026_02_30.gpx", resolvedDate: "2026-02-30T00:00:00Z" }, null, null],
+        [{ originalFileName: "unknown.gpx", resolvedDate: null, startTime: null }, null, null],
+        [null, null, null]
+    ];
+    restoreCases.forEach(([value, path, expected]) => {
+        assert(dateKey(resolveTrackDisplayDate(value, path)) === expected,
+            `restored date fallback failed: ${JSON.stringify(value)}`);
+    });
+    const preferred = {
+        originalFileName: "2026_12_05.gpx",
+        resolvedDate: new Date("2026-11-05T01:00:00Z"),
+        dateSource: DATE_SOURCES.METADATA,
+        lastModified: Date.parse("2026-12-06T01:00:00Z")
+    };
+    const originalTime = preferred.resolvedDate.getTime();
+    assert(dateKey(resolveTrackDisplayDate(preferred)) === "2026-11-05" &&
+        preferred.resolvedDate.getTime() === originalTime,
+    "date fallback overwrote confirmed GPX metadata");
+    assert(dateKey(resolveTrackDisplayDate({ ...preferred,
+        dateSource: DATE_SOURCES.FILE_MODIFIED })) === "2026-12-05",
+    "file-modified fallback overrode an available filename date");
+    const builder = new TrackSummaryBuilder();
+    assert(dateKey(builder.build("2022_1229-2022_1230.gpx",
+        file("2022_1229-2022_1230.gpx"), {}).resolvedDate) === "2022-12-29",
+    "compact month/day filename was not recognized by the shared summary builder");
+    assert(dateKey(builder.build("trips/2026_12_06.gpx",
+        file("unknown.gpx"), {}).resolvedDate) === "2026-12-06",
+    "canonical path filename was not used when the file name lacked a date");
+}
+
+async function testTargetedIncompleteEntryHydration() {
+    const path = "trips/2026_12_05.gpx";
+    const sourceFile = new File([
+        '<gpx version="1.1"><metadata><time>2026-12-04T01:00:00Z</time></metadata>' +
+        '<trk><trkseg><trkpt lat="35" lon="135"/></trkseg></trk></gpx>'
+    ], "2026_12_05.gpx", { lastModified: 123 });
+    let reads = 0, writes = 0, parses = 0, permissionPrompts = 0;
+    const actualHandle = { kind: "file", name: sourceFile.name,
+        async getFile() { reads += 1; return sourceFile; },
+        createWritable() { writes += 1; throw new Error("Unexpected GPX write"); } };
+    const parser = new GPXParser();
+    const repository = new GeometryCacheRepository(Config.geometryCache, { adapter: new MemoryAdapter() });
+    const loader = new GPXGeometryLoader({ repository, parser: {
+        parse(...args) { parses += 1; return parser.parse(...args); }
+    } });
+    const sources = sourceResolver([{ path, fileHandle: actualHandle }]);
+    const index = new LibraryDiscoveryIndexService({ loader, sourceResolver: sources });
+    const cached = new TrackDiscoveryEntry({ relativePath: path,
+        originalFileName: sourceFile.name, displayName: sourceFile.name,
+        resolvedDate: null, metadataComplete: false });
+    const context = { namespace: "mobile-date-target", generation: 1,
+        fileEntries: [{ path, fileHandle: actualHandle }], cachedEntries: [cached] };
+    index.setLibrary(context);
+    assert(await index.loadEntry(path) === cached && reads === 0,
+        "default cached-entry lookup started an automatic GPX read");
+    const [first, duplicate] = await Promise.all([
+        index.loadEntry(path, { refreshIncomplete: true }),
+        index.loadEntry(path, { refreshIncomplete: true })
+    ]);
+    assert(first === duplicate && reads === 1 && parses === 1,
+        "targeted metadata hydration read/parsed GPX more than once");
+    assert(first.metadataComplete && first.dateSource === DATE_SOURCES.METADATA &&
+        first.resolvedDate.toISOString() === "2026-12-04T01:00:00.000Z",
+    "actual GPX metadata did not replace the incomplete cached entry");
+    await index.loadEntry(path, { refreshIncomplete: true });
+    assert(reads === 1 && writes === 0 && index.getStatus() === "ready",
+        "complete metadata was re-read, written to GPX, or triggered a full index build");
+    index.setLibrary({ ...context, generation: 2 });
+    sources.replace([]);
+    assert(await index.loadEntry(path, { refreshIncomplete: true }) === cached && reads === 1,
+        "missing actual source was read or replaced a usable cached entry");
+    sources.bind(path, { kind: "file", name: sourceFile.name,
+        async getFile() { throw new DOMException("Read access expired", "NotAllowedError"); },
+        requestPermission() { permissionPrompts += 1; throw new Error("Unexpected permission prompt"); }
+    });
+    index.setLibrary({ ...context, generation: 3 });
+    const failed = await index.loadEntry(path, { refreshIncomplete: true });
+    assert(failed.status === "error" && failed.dateSource === DATE_SOURCES.FILE_NAME &&
+        failed.resolvedDate.getDate() === 5 && permissionPrompts === 0 && writes === 0,
+    "expired GPX access lost the filename fallback or requested permission/wrote GPX");
+}
+
 try {
     assert(Config.version === "1.11.0", "Config version is 1.11.0");
+    testRestoredDisplayDateFallbacks();
+    await testTargetedIncompleteEntryHydration();
     await testIncompleteGeometrySummaryRepair();
     assert(Config.geometryCache.cacheSchemaVersion === 4,
         "Geometry/discovery cache schema not updated");

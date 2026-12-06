@@ -1,3 +1,5 @@
+import { resolveTrackDisplayDate } from "../services/TrackSummaryBuilder.js";
+
 const UNKNOWN_DATE = "日付不明";
 const EDGE_MARGIN = 8;
 const STATUS_BAR_CLEARANCE = 36;
@@ -47,7 +49,7 @@ export default class MobileTrackDatePopover {
             return false;
         }
 
-        this.element.textContent = formatDate(entry?.resolvedDate);
+        this.element.textContent = formatDate(resolveTrackDisplayDate(entry, path));
         this.element.dataset.trackPath = path || "";
         this.element.hidden = false;
         this.#position(point);

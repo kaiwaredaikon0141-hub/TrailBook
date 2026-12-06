@@ -515,15 +515,17 @@ export default class TrackDiscoveryCoordinator {
         const generation = this.generation;
         let entry = this.index.getEntry(path);
 
-        if (!entry) {
+        if (!entry || entry.metadataComplete === false) {
+            this.mobileTrackDate.show(entry, point, path);
             try {
                 entry = await this.index.loadEntry(path, {
+                    refreshIncomplete: true,
                     isCurrent: candidate => (
                         candidate === generation && this.isCurrent()
                     )
-                });
+                }) || entry;
             } catch {
-                entry = null;
+                // Keep the read-only date fallback if the actual GPX is unavailable.
             }
         }
 

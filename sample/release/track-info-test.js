@@ -359,7 +359,10 @@ async function testMobileTrackDatePresentation() {
         ["second.gpx", entry("second.gpx", {
             resolvedDate: new Date("2026-09-21T00:00:00Z")
         })],
-        ["unknown.gpx", entry("unknown.gpx", { resolvedDate: null })]
+        ["unknown.gpx", entry("unknown.gpx", {
+            resolvedDate: null, startTime: null, endTime: null,
+            lastModified: null, dateSource: DATE_SOURCES.UNKNOWN
+        })]
     ]);
     const index = {
         getEntry(path) { return entries.get(path) || null; },
@@ -490,6 +493,139 @@ async function testIndexEntryLoad() {
     assert(staleIndex.getEntries().length === 0, "stale entry mixed into new Library");
 }
 
+async function testMobileCachedDateRecovery() {
+    const eventBus = new EventBus();
+    const loads = [];
+    const ready = new Set();
+    const paths = [
+        "trips/2026_12_05.gpx", "trips/2022_1229-2022_1230.gpx",
+        "trips/point-only.gpx", "trips/modified-only.gpx",
+        "trips/2026_02_30.gpx", "trips/unknown.gpx",
+        "trips/canonical_20261206.gpx", "trips/2026_12_07.gpx"
+    ];
+    const handles = new Map(paths.map(path => [path, {
+        kind: "file", name: path.split("/").pop(), provisional: true,
+        async getFile() { throw new Error("provisional GPX must not be read"); }
+    }]));
+    const entries = paths.map(path => entry(path, {
+        originalFileName: path.split("/").pop(),
+        resolvedDate: null, startTime: null, endTime: null,
+        lastModified: null, dateSource: DATE_SOURCES.UNKNOWN,
+        metadataComplete: false
+    }));
+    entries[2] = entry(paths[2], {
+        resolvedDate: null, startTime: new Date("2026-10-03T01:00:00Z"),
+        dateSource: DATE_SOURCES.UNKNOWN, lastModified: null
+    });
+    entries[3] = entry(paths[3], {
+        resolvedDate: null, startTime: null,
+        dateSource: DATE_SOURCES.UNKNOWN,
+        lastModified: new Date("2026-10-04T01:00:00Z").getTime()
+    });
+    entries[6] = entry(paths[6], {
+        originalFileName: "unavailable.gpx", resolvedDate: null,
+        startTime: null, lastModified: null, dateSource: DATE_SOURCES.UNKNOWN
+    });
+    entries[7] = entry(paths[7], {
+        originalFileName: "2026_12_07.gpx", metadataComplete: true,
+        resolvedDate: new Date("2026-11-15T01:00:00Z")
+    });
+    const actualSummary = entry(paths[0], {
+        originalFileName: "2026_12_05.gpx", metadataComplete: true,
+        resolvedDate: new Date("2026-12-04T01:00:00Z")
+    });
+    const wait = deferred();
+    const staleWait = deferred();
+    const coordinator = new TrackDiscoveryCoordinator({
+        eventBus,
+        loader: {
+            setLibraryNamespace() {},
+            loadSummary(path) {
+                loads.push(path);
+                return path === paths[0] ? wait.promise : staleWait.promise;
+            }
+        },
+        displayState: { subscribe() {}, getDisplay() { return null; } },
+        modeStore: {
+            getMode() { return "folder"; }, setMode() {},
+            setActiveLibrary() {}, setFilter() {}
+        },
+        mobileMedia: { matches: true, addEventListener() {} }
+    });
+    coordinator.setSourceResolver({
+        resolve(path) {
+            return ready.has(path)
+                ? { status: "ready", relativePath: path,
+                    actualFileHandle: { kind: "file", name: handles.get(path).name,
+                        async getFile() { throw new Error("summary test stub only"); } } }
+                : { status: "unavailable", reason: "provisional-only", relativePath: path };
+        }
+    });
+    const fixture = document.createElement("div");
+    const sidebar = document.createElement("aside");
+    const tree = document.createElement("ul");
+    const map = document.createElement("section");
+    sidebar.className = "sidebar";
+    sidebar.append(tree);
+    map.style.cssText = "position:relative;width:320px;height:200px";
+    fixture.append(sidebar, map);
+    document.body.append(fixture);
+    coordinator.attach({ folderTree: tree, mapContainer: map });
+    coordinator.bindEvents();
+    coordinator.setProvisionalLibrary({
+        namespace: "mobile-date-recovery", libraryId: "mobile-date-recovery",
+        fileEntries: paths.map(path => ({ path, fileHandle: handles.get(path) })),
+        entries, mode: "folder", filter: {}
+    });
+    const tap = path => {
+        eventBus.emit("selection:changed", { path, reason: "map" });
+        eventBus.emit("map:track-clicked", { path, point: { x: 160, y: 100 } });
+    };
+    const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+    const popover = coordinator.mobileTrackDate.element;
+    for (const [index, expected] of [
+        [0, "2026/12/05"], [1, "2022/12/29"], [2, "2026/10/03"],
+        [3, "2026/10/04"], [4, "日付不明"], [5, "日付不明"],
+        [6, "2026/12/06"], [7, "2026/11/15"]
+    ]) {
+        tap(paths[index]);
+        await settle();
+        assert(popover.textContent === expected,
+            `cached mobile date did not resolve ${paths[index]}: ${popover.textContent}`);
+    }
+    assert(loads.length === 0, "provisional date fallback read GPX content");
+    assert(coordinator.index.getEntry(paths[0]).resolvedDate === null,
+        "presentation fallback mutated the incomplete cached summary");
+    ready.add(paths[0]);
+    tap(paths[0]);
+    await settle();
+    assert(popover.textContent === "2026/12/05",
+        "date fallback disappeared while the actual summary was loading");
+    assert(loads.length === 1 && loads[0] === paths[0],
+        "selected incomplete date did not load exactly one actual summary");
+    wait.resolve(actualSummary);
+    await settle();
+    assert(popover.textContent === "2026/12/04" &&
+        coordinator.index.getEntry(paths[0]) === actualSummary,
+    "actual GPX date did not replace the provisional filename fallback");
+    tap(paths[0]);
+    await settle();
+    assert(loads.length === 1, "complete selected summary was unnecessarily reloaded");
+    ready.add(paths[6]);
+    tap(paths[6]);
+    await settle();
+    assert(popover.textContent === "2026/12/06" && loads.length === 2,
+        "another incomplete Track was not resolved independently");
+    tap(paths[7]);
+    staleWait.resolve(entry(paths[6], {
+        metadataComplete: true, resolvedDate: new Date("2026-12-01T01:00:00Z")
+    }));
+    await settle();
+    assert(popover.dataset.trackPath === paths[7] && popover.textContent === "2026/11/15",
+        "stale date hydration replaced the newly selected Track");
+    fixture.remove();
+}
+
 async function testCoordinator() {
     const first = entry("first.gpx");
     const second = entry("second.gpx", { displayName: "Second" });
@@ -537,6 +673,7 @@ async function testCoordinator() {
 }
 
 try {
+    await testMobileCachedDateRecovery();
     testView();
     await testMobileTrackDatePresentation();
     await testGPXDecoding();

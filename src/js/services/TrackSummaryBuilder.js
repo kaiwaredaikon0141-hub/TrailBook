@@ -9,7 +9,8 @@ const ISO_DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|
 const FILE_DATE_PATTERNS = [
     /(?:^|\D)(\d{4})-(\d{2})-(\d{2})(?=$|\D)/,
     /(?:^|\D)(\d{4})_(\d{2})_(\d{2})(?=$|\D)/,
-    /(?:^|\D)(\d{4})(\d{2})(\d{2})(?=$|\D)/
+    /(?:^|\D)(\d{4})(\d{2})(\d{2})(?=$|\D)/,
+    /(?:^|\D)(\d{4})_(\d{2})(\d{2})(?=$|\D)/
 ];
 
 function parseTime(value) {
@@ -67,6 +68,24 @@ function parseFileNameDate(fileName) {
     }
 
     return null;
+}
+
+function displayDate(value) {
+    if (typeof value === "string") return parseTime(value);
+    if (!(value instanceof Date) && typeof value !== "number") return null;
+    const date = new Date(value instanceof Date ? value.getTime() : value);
+    return Number.isFinite(date.getTime()) ? date : null;
+}
+
+/** Read-only fallback for incomplete/restored entries; never fabricates a GPX time. */
+export function resolveTrackDisplayDate(entry, relativePath = entry?.relativePath) {
+    const resolved = displayDate(entry?.resolvedDate);
+    const recorded = entry?.dateSource === DATE_SOURCES.FILE_MODIFIED ? null : resolved;
+    const fileName = typeof entry?.originalFileName === "string" ? entry.originalFileName : "";
+    const pathName = typeof relativePath === "string" ? relativePath.split("/").pop() : "";
+    return recorded || displayDate(entry?.startTime) ||
+        parseFileNameDate(fileName) || parseFileNameDate(pathName) ||
+        resolved || displayDate(entry?.lastModified);
 }
 
 function radians(value) {
@@ -181,7 +200,8 @@ export default class TrackSummaryBuilder {
             file.lastModified >= 0
             ? new Date(file.lastModified)
             : null;
-        const fileNameDate = parseFileNameDate(originalFileName);
+        const fileNameDate = parseFileNameDate(originalFileName) ||
+            parseFileNameDate(relativeFileName);
         let resolvedDate = null;
         let dateSource = DATE_SOURCES.UNKNOWN;
 
