@@ -1632,6 +1632,19 @@ body.is-track-info-resizing{
     margin:0 0 8px;
 }
 
+.date-tree-display-actions:not([hidden]){
+    display:flex;
+    gap:6px;
+    margin:0 0 6px;
+}
+
+.date-tree-display-actions button{
+    flex:1 1 0;
+    min-height:28px;
+    color:#1e4e97;
+    white-space:nowrap;
+}
+
 .date-tree-root,
 .date-tree-group{
 
@@ -3678,6 +3691,10 @@ body.is-track-info-resizing{
         min-height:44px;
         padding:6px 8px;
         font-size:11px;
+    }
+
+    .date-tree-display-actions button{
+        min-height:44px;
     }
 
     .date-tree-group-row:has(> .date-tree-year-only){

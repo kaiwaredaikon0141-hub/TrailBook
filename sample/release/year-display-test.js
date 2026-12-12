@@ -189,25 +189,59 @@ async function testProductionYearAction() {
     await flush();
     verify(year2026);
     assert(notifications === 3, "filtered year action did not include hidden same-year Tracks atomically");
-    app.handleFolderDisplayToggled({ fileEntries: files, checked: false });
+    const allOn = dateTree.element.querySelector('[data-date-display-all="on"]');
+    const allOff = dateTree.element.querySelector('[data-date-display-all="off"]');
+    assert(allOn?.textContent === "全オン" && allOff?.textContent === "全オフ",
+        "Date-wide controls are missing or mislabeled");
+    for (const action of [allOn, allOff]) {
+        action.scrollIntoView({ block: "center" });
+        await flush();
+        const bounds = action.getBoundingClientRect();
+        assert(bounds.height >= (mobile ? 44 : 28) &&
+            document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2) === action,
+        "Date-wide action is clipped, covered, or too small");
+    }
+    allOn.click();
+    await flush();
+    verify(files.map(file => file.path));
+    assert(notifications === 4, "all-on failed to restore all years and Unknown Date in one batch");
+    allOn.click();
+    assert(notifications === 4, "repeated all-on changed the display again");
+    allOff.click();
     await flush();
     verify([]);
+    assert(notifications === 5, "all-off with active search did not hide the entire Library in one batch");
+    allOff.click();
+    assert(notifications === 5, "repeated all-off changed the display again");
+    assert(app.viewStateCoordinator.flush() &&
+        app.viewStateStore.getLibraryState("root-name:year-only-test").visibleTracks.length === 0,
+    "all-off state was not saved");
     buttonFor(2026).click();
     await flush();
     verify(year2026);
-    assert(notifications === 5, "year action failed after all Tracks were switched off");
+    assert(notifications === 6, "year action failed after all Tracks were switched off");
+    app.eventBus.emit("search:filter-changed", { filter: { query: "not-in-library", from: "", to: "" } });
+    await flush();
+    assert(dateTree.root.hidden && !dateTree.displayActions.hidden,
+        "a search with no matches hid the Library-wide controls");
+    allOn.click();
+    await flush();
+    verify(files.map(file => file.path));
+    assert(dateTree.root.hidden && notifications === 7, "all-on changed the current search or failed with no matches");
     for (const year of [1900, "2026", NaN]) app.eventBus.emit("discovery:year-only-requested", { year });
-    assert(notifications === 5, "invalid/missing year changed existing visibility");
+    assert(notifications === 7, "invalid/missing year changed existing visibility");
     coordinator.index.status = "building";
     app.eventBus.emit("discovery:year-only-requested", { year: 2025 });
-    assert(notifications === 5, "incomplete index changed the visible year");
+    assert(notifications === 7, "incomplete index changed the visible year");
     coordinator.index.status = "ready";
     coordinator.setMode("folder");
     app.eventBus.emit("discovery:year-only-requested", { year: 2025 });
-    assert(notifications === 5, "stale year action remained live outside Date mode");
+    allOff.click();
+    assert(notifications === 7, "stale Date action remained live outside Date mode");
     coordinator.clearLibrary();
     app.eventBus.emit("discovery:year-only-requested", { year: 2025 });
-    assert(notifications === 5, "old Library year action changed current state");
+    assert(dateTree.displayActions.hidden && notifications === 7,
+        "old Library Date actions remained available or changed current state");
     app.mapView.map.remove();
 }
 

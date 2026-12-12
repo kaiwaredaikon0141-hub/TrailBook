@@ -137,12 +137,15 @@ export default class TrackDiscoveryCoordinator {
                 .map(entry => ({ path: entry.relativePath,
                     fileHandle: this.fileHandles.get(entry.relativePath) }))
                 .filter(entry => entry.fileHandle);
-            if (fileEntries.length === 0) return;
-            this.eventBus.emit("folder:display-toggled", {
-                path: `year:${year}`, fileEntries, checked: true, exclusive: true,
-                source: "date-tree", preserveMapView: true,
-                preserveSelection: true, displayStateBatch: true
+            this.#applyDateVisibility(fileEntries, {
+                path: `year:${year}`, checked: true, exclusive: true
             });
+        });
+        this.eventBus.on("discovery:all-display-requested", ({ checked } = {}) => {
+            if (!this.available || this.mode !== "date" || !this.isCurrent() ||
+                typeof checked !== "boolean") return;
+            const fileEntries = [...this.fileHandles].map(([path, fileHandle]) => ({ path, fileHandle }));
+            this.#applyDateVisibility(fileEntries, { path: "date:all", checked });
         });
         this.eventBus.on("search:filter-changed", ({ filter }) => {
             void this.#setFilter(filter, { persist: true });
@@ -557,6 +560,15 @@ export default class TrackDiscoveryCoordinator {
         }
 
         return this.mobileTrackDate.show(entry, point, path);
+    }
+
+    #applyDateVisibility(fileEntries, options) {
+
+        if (fileEntries.length === 0) return;
+        this.eventBus.emit("folder:display-toggled", {
+            ...options, fileEntries, source: "date-tree", preserveMapView: true,
+            preserveSelection: true, displayStateBatch: true
+        });
     }
 
     #showEntries(entries) {
