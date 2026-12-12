@@ -51,6 +51,7 @@ export default class TrackDiscoveryCoordinator {
         this.filteredEntries = [];
         this.sidebarShell = null;
         this.controls = this.#createControls();
+        this.displayActions = this.#createDisplayActions();
         this.#updateControls();
         this.displayState.subscribe(({ path, paths }) =>
             this.#scheduleDisplaySync(path, paths));
@@ -84,7 +85,7 @@ export default class TrackDiscoveryCoordinator {
             .filter(child => child !== folderTree)
             .forEach(child => fixed.append(child));
         fixed.append(this.controls);
-        sidebar.append(folderTree, this.dateTree.element);
+        sidebar.append(this.displayActions, folderTree, this.dateTree.element);
         shell.append(fixed, sidebar, this.trackInfo.element);
         if (mapContainer) this.mobileTrackDate.attach(mapContainer);
         this.sidebarShell = shell;
@@ -137,15 +138,15 @@ export default class TrackDiscoveryCoordinator {
                 .map(entry => ({ path: entry.relativePath,
                     fileHandle: this.fileHandles.get(entry.relativePath) }))
                 .filter(entry => entry.fileHandle);
-            this.#applyDateVisibility(fileEntries, {
+            this.#applyVisibility(fileEntries, {
                 path: `year:${year}`, checked: true, exclusive: true
             });
         });
         this.eventBus.on("discovery:all-display-requested", ({ checked } = {}) => {
-            if (!this.available || this.mode !== "date" || !this.isCurrent() ||
+            if (!this.available || !this.isCurrent() ||
                 typeof checked !== "boolean") return;
             const fileEntries = [...this.fileHandles].map(([path, fileHandle]) => ({ path, fileHandle }));
-            this.#applyDateVisibility(fileEntries, { path: "date:all", checked });
+            this.#applyVisibility(fileEntries, { path: "", checked });
         });
         this.eventBus.on("search:filter-changed", ({ filter }) => {
             void this.#setFilter(filter, { persist: true });
@@ -269,6 +270,7 @@ export default class TrackDiscoveryCoordinator {
             generation: this.generation
         });
         const incomplete = this.index.invalidateIncompleteActualEntries();
+        this.#updateDisplayActions();
         this.trackInfo.setLibrary({
             generation: this.generation,
             isCurrent: this.isCurrent
@@ -315,6 +317,7 @@ export default class TrackDiscoveryCoordinator {
         }
 
         this.fileHandles.set(path, fileHandle);
+        this.#updateDisplayActions();
         this.#syncTrackOrder();
 
         if (this.index.getStatus() === "ready") {
@@ -562,11 +565,11 @@ export default class TrackDiscoveryCoordinator {
         return this.mobileTrackDate.show(entry, point, path);
     }
 
-    #applyDateVisibility(fileEntries, options) {
+    #applyVisibility(fileEntries, options) {
 
         if (fileEntries.length === 0) return;
         this.eventBus.emit("folder:display-toggled", {
-            ...options, fileEntries, source: "date-tree", preserveMapView: true,
+            ...options, fileEntries, source: `${this.mode}-tree`, preserveMapView: true,
             preserveSelection: true, displayStateBatch: true
         });
     }
@@ -709,7 +712,33 @@ export default class TrackDiscoveryCoordinator {
         });
     }
 
+    #createDisplayActions() {
+        const actions = document.createElement("div");
+        actions.className = "tree-display-actions";
+        actions.hidden = true;
+        actions.setAttribute("role", "group");
+        actions.setAttribute("aria-label", "全トラックの地図表示");
+        for (const [checked, label] of [[true, "全オン"], [false, "全オフ"]]) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.dataset.displayAll = checked ? "on" : "off";
+            button.textContent = label;
+            button.title = `ライブラリ内の全トラックを${checked ? "表示" : "非表示"}`;
+            button.addEventListener("click", () => {
+                if (!actions.hidden) this.eventBus.emit("discovery:all-display-requested", { checked });
+            });
+            actions.append(button);
+        }
+        return actions;
+    }
+
+    #updateDisplayActions() {
+        this.displayActions.hidden = !this.available || this.fileHandles.size === 0;
+    }
+
     #applyMode() {
+
+        this.#updateDisplayActions();
 
         if (!this.folderTree) {
             return;

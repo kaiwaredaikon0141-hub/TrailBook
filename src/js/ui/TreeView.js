@@ -209,6 +209,7 @@ export default class TreeView {
             <span class="tree-label"></span>
         `;
         row.querySelector(".tree-label").textContent = folder.name;
+        if (!isRoot) this.rowPresenter.appendFolderOnlyButton(row, folder.name);
         row.querySelector(".folder-display-toggle").setAttribute(
             "aria-label",
             `配下のGPXを地図に表示: ${folder.name}`
@@ -300,28 +301,38 @@ export default class TreeView {
         });
     }
 
-    setFolderDisplay(path, checked) {
-        const folder = this.nodeMetadata.get(path)?.model;
+    setFolderDisplay(path, checked, { exclusive = false } = {}) {
+        const metadata = this.nodeMetadata.get(path);
 
-        if (!folder) {
+        if (metadata?.kind !== "folder") {
             return;
         }
 
         const startedAt = performance.now();
         const fileEntries = this.metadataBuilder.collectDescendantFiles(
-            folder,
+            metadata.model,
             path
         );
+        if (exclusive && fileEntries.length === 0) return;
         this.eventBus.emit("folder:display-toggled", {
             path,
             fileEntries,
             checked,
+            ...(exclusive ? { exclusive, preserveMapView: true, preserveSelection: true } : {}),
             displayStateBatch: true,
             descendantEnumerationMs: performance.now() - startedAt
         });
     }
 
     handleClick(event) {
+
+        const only = event.target.closest(".folder-tree-only");
+        if (only) {
+            if (!only.disabled && !only.closest("[hidden]")) {
+                this.setFolderDisplay(only.closest(NODE_SELECTOR).dataset.treePath, true, { exclusive: true });
+            }
+            return;
+        }
 
         if (
             event.target.closest(".gpx-display-toggle") ||
@@ -396,7 +407,7 @@ export default class TreeView {
         }
 
         if (event.target.matches(
-            ".gpx-display-toggle, .folder-display-toggle"
+            ".gpx-display-toggle, .folder-display-toggle, .folder-tree-only"
         )) {
             return;
         }

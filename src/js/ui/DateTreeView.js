@@ -22,7 +22,6 @@ export default class DateTreeView {
         this.element = this.#create();
         this.status = this.element.querySelector(".date-tree-status");
         this.cancelButton = this.element.querySelector(".date-tree-cancel");
-        this.displayActions = this.element.querySelector(".date-tree-display-actions");
         this.root = this.element.querySelector(".date-tree-root");
     }
 
@@ -41,7 +40,6 @@ export default class DateTreeView {
             ? `日付Indexを準備中: ${completed} / ${total}`
             : "日付Indexを準備中";
         this.cancelButton.hidden = false;
-        this.displayActions.hidden = true;
         this.root.hidden = true;
     }
 
@@ -49,7 +47,6 @@ export default class DateTreeView {
 
         this.status.textContent = "日付Indexの準備を中止しました。Dateを選ぶと再開します。";
         this.cancelButton.hidden = true;
-        this.displayActions.hidden = true;
         this.root.hidden = true;
     }
 
@@ -57,7 +54,6 @@ export default class DateTreeView {
 
         this.status.textContent = "日付Indexを準備できませんでした。再試行できます。";
         this.cancelButton.hidden = true;
-        this.displayActions.hidden = true;
         this.root.hidden = true;
     }
 
@@ -81,7 +77,6 @@ export default class DateTreeView {
                 failureCount ? `、解析失敗 ${failureCount}件` : ""
             }`;
         this.cancelButton.hidden = true;
-        this.displayActions.hidden = fileHandles.size === 0;
         this.root.replaceChildren(...groups.map(group => this.#createGroup(group)));
         this.root.hidden = groups.length === 0;
         if (this.revealSelected) this.#revealSelectedPath();
@@ -99,7 +94,6 @@ export default class DateTreeView {
         this.revealSelected = false;
         this.status.textContent = "";
         this.cancelButton.hidden = true;
-        this.displayActions.hidden = true;
         this.root.replaceChildren();
         this.root.hidden = true;
     }
@@ -177,10 +171,6 @@ export default class DateTreeView {
         section.innerHTML = `
             <p class="date-tree-status" aria-live="polite"></p>
             <button class="date-tree-cancel" type="button" hidden>中止</button>
-            <div class="date-tree-display-actions" role="group" aria-label="全トラックの地図表示" hidden>
-                <button type="button" data-date-display-all="on" title="ライブラリ内の全トラックを表示">全オン</button>
-                <button type="button" data-date-display-all="off" title="ライブラリ内の全トラックを非表示">全オフ</button>
-            </div>
             <ul class="date-tree-root" role="tree" aria-label="日付別GPX" hidden></ul>
         `;
 
@@ -190,14 +180,6 @@ export default class DateTreeView {
             "click",
             () => this.eventBus.emit("discovery:index-cancel-requested")
         );
-        const actions = section.querySelector(".date-tree-display-actions");
-        actions.addEventListener("click", event => {
-            const button = event.target.closest("[data-date-display-all]");
-            if (actions.hidden || !button) return;
-            this.eventBus.emit("discovery:all-display-requested", {
-                checked: button.dataset.dateDisplayAll === "on"
-            });
-        });
         root.addEventListener("click", event => this.#handleClick(event));
         root.addEventListener("change", event => this.#handleChange(event));
         root.addEventListener("keydown", event => this.#handleKeyDown(event));

@@ -85,11 +85,14 @@ async function testProductionYearAction() {
     assert(app.mapView.map instanceof L.Map, "test is not using the real Leaflet map");
     const originalMap = app.mapView.map;
     const root = new Folder("Year tracks", { name: "Year tracks", kind: "directory" });
-    const folders = new Map(["Mixed", "Other"].map(name => [name, new Folder(name, { name, kind: "directory" })]));
+    const folders = new Map(["Mixed", "Other", "Empty"].map(name => [name, new Folder(name, { name, kind: "directory" })]));
     root.folders.push(...folders.values());
+    const child = new Folder("Child", { name: "Child", kind: "directory" });
+    folders.get("Mixed").folders.push(child);
+    folders.set("Mixed/Child", child);
     const dates = [
         ["Mixed/a.gpx", new Date(2026, 0, 5), "A first"],
-        ["Mixed/b.gpx", new Date(2026, 8, 8), "B second"],
+        ["Mixed/Child/b.gpx", new Date(2026, 8, 8), "B second"],
         ["Mixed/c.gpx", new Date(2025, 3, 6), "C third"],
         ["Other/d.gpx", new Date(2025, 10, 1), "D fourth"],
         ["Other/unknown.gpx", null, "Unknown"],
@@ -104,10 +107,10 @@ async function testProductionYearAction() {
         const handle = { kind: "file", name: entry.originalFileName,
             getFile() { fileReads += 1; throw new Error("warm year selection must not read GPX"); },
             createWritable() { fileWrites += 1; throw new Error("year selection must not write GPX"); } };
-        folders.get(entry.relativePath.split("/")[0]).gpxFiles.push(handle);
+        folders.get(entry.relativePath.slice(0, entry.relativePath.lastIndexOf("/"))).gpxFiles.push(handle);
         return { path: entry.relativePath, fileHandle: handle };
     });
-    await app.treeView.render(new Library(root.name, root, 3, files.length));
+    await app.treeView.render(new Library(root.name, root, 5, files.length));
     app.displayState.setLibrary(root.handle);
     files.forEach(({ path, fileHandle }, index) => {
         app.displayState.registerFile(path, fileHandle, "#2563eb");
@@ -146,7 +149,7 @@ async function testProductionYearAction() {
     app.displayState.subscribe(() => { notifications += 1; });
     button.click();
     await flush();
-    const year2026 = ["Mixed/a.gpx", "Mixed/b.gpx"];
+    const year2026 = ["Mixed/a.gpx", "Mixed/Child/b.gpx"];
     const year2025 = ["Mixed/c.gpx", "Other/d.gpx"];
     const verify = expected => {
         assert(samePaths(app.displayState.getCheckedPaths(), expected), "exclusive year check state mismatch");
@@ -189,8 +192,8 @@ async function testProductionYearAction() {
     await flush();
     verify(year2026);
     assert(notifications === 3, "filtered year action did not include hidden same-year Tracks atomically");
-    const allOn = dateTree.element.querySelector('[data-date-display-all="on"]');
-    const allOff = dateTree.element.querySelector('[data-date-display-all="off"]');
+    const allOn = coordinator.displayActions.querySelector('[data-display-all="on"]');
+    const allOff = coordinator.displayActions.querySelector('[data-display-all="off"]');
     assert(allOn?.textContent === "全オン" && allOff?.textContent === "全オフ",
         "Date-wide controls are missing or mislabeled");
     for (const action of [allOn, allOff]) {
@@ -222,7 +225,7 @@ async function testProductionYearAction() {
     assert(notifications === 6, "year action failed after all Tracks were switched off");
     app.eventBus.emit("search:filter-changed", { filter: { query: "not-in-library", from: "", to: "" } });
     await flush();
-    assert(dateTree.root.hidden && !dateTree.displayActions.hidden,
+    assert(dateTree.root.hidden && !coordinator.displayActions.hidden,
         "a search with no matches hid the Library-wide controls");
     allOn.click();
     await flush();
@@ -236,11 +239,51 @@ async function testProductionYearAction() {
     coordinator.index.status = "ready";
     coordinator.setMode("folder");
     app.eventBus.emit("discovery:year-only-requested", { year: 2025 });
+    assert(notifications === 7 && !coordinator.displayActions.hidden && dateTree.element.hidden,
+        "Folder did not retain the shared controls or accepted a stale year action");
+    app.eventBus.emit("search:filter-changed", { filter: { query: "A first", from: "", to: "" } });
+    await flush();
+    const folderRow = path => app.treeView.folderNodes.get(path);
+    const only = folderRow("Mixed").querySelector(".folder-tree-only");
+    assert(only?.textContent === "ここだけ" && only.getAttribute("aria-label").includes("Mixed"),
+        "Folder-only action is missing or has no accessible name");
+    assert(!folderRow("").querySelector(".folder-tree-only") &&
+        folderRow("Empty").querySelector(".folder-tree-only").disabled,
+    "root duplicated the all-on action or an empty folder can hide the Library");
+    only.scrollIntoView({ block: "center" });
+    await flush();
+    const onlyBounds = only.getBoundingClientRect();
+    assert(onlyBounds.height >= (mobile ? 44 : 24) &&
+        document.elementFromPoint(onlyBounds.x + onlyBounds.width / 2, onlyBounds.y + onlyBounds.height / 2) === only,
+    "Folder-only action is clipped, covered, or too small");
+    only.focus();
+    const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    only.dispatchEvent(enter);
+    assert(!enter.defaultPrevented, "Folder Tree captured native button keyboard activation");
+    only.click();
+    await flush();
+    verify([...year2026, "Mixed/c.gpx"]);
+    assert(notifications === 8 && folderRow("Mixed").querySelector("input").checked &&
+        folderRow("Mixed").getAttribute("aria-expanded") === "false",
+    "Folder-only action did not apply one batch or expanded the collapsed folder");
+    allOn.click();
+    await flush();
+    verify(files.map(file => file.path));
+    assert(notifications === 9 && folderRow("").querySelector("input").checked,
+        "Folder all-on did not restore the entire Library");
     allOff.click();
-    assert(notifications === 7, "stale Date action remained live outside Date mode");
+    await flush();
+    verify([]);
+    assert(notifications === 10 && !folderRow("").querySelector("input").checked,
+        "Folder all-off did not remove the entire Library");
+    coordinator.setMode("date");
+    await flush();
+    assert([...dateTree.root.querySelectorAll(".date-tree-group-checkbox")].every(box => !box.checked && !box.indeterminate),
+        "Date checkboxes disagreed after Folder all-off");
     coordinator.clearLibrary();
     app.eventBus.emit("discovery:year-only-requested", { year: 2025 });
-    assert(dateTree.displayActions.hidden && notifications === 7,
+    allOn.click();
+    assert(coordinator.displayActions.hidden && notifications === 10,
         "old Library Date actions remained available or changed current state");
     app.mapView.map.remove();
 }

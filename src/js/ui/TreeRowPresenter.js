@@ -11,6 +11,16 @@ export default class TreeRowPresenter {
         row.classList.toggle("is-collapsed", !expanded);
     }
 
+    appendFolderOnlyButton(row, name) {
+        const button = row.ownerDocument.createElement("button");
+        button.type = "button";
+        button.className = "folder-tree-only";
+        button.textContent = "ここだけ";
+        button.title = "このフォルダと子フォルダのトラックだけを表示";
+        button.setAttribute("aria-label", `${name}と子フォルダのトラックだけを表示`);
+        row.append(button);
+    }
+
     refreshFolderRow(path) {
         const treeView = this.treeView;
         const row = treeView.folderNodes.get(path);
@@ -33,6 +43,8 @@ export default class TreeRowPresenter {
         }
 
         checkbox.disabled = files.length === 0;
+        const only = row.querySelector(".folder-tree-only");
+        if (only) only.disabled = checkbox.disabled;
         checkbox.checked = files.length > 0 && checkedCount === files.length;
         checkbox.indeterminate = checkedCount > 0 &&
             checkedCount < files.length;
