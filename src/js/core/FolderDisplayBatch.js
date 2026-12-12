@@ -29,10 +29,11 @@ export function queueUnavailableFolderRollback(app, path) {
     }, 0);
 }
 
-/** Applies one Folder checkbox request without replaying the single-Track path. */
+/** Applies a Folder/Date visibility request without replaying the single-Track path. */
 export function applyFolderDisplayBatch(app, {
     fileEntries = [],
     checked,
+    exclusive = false,
     preserveMapView = true,
     preserveSelection = false,
     descendantEnumerationMs = 0
@@ -46,7 +47,7 @@ export function applyFolderDisplayBatch(app, {
             app.displayState.registerFile(path, fileHandle, app.getColor(path));
         }
     });
-    const batch = app.displayState.prepareDisplayBatch(entries.keys(), checked);
+    const batch = app.displayState.prepareDisplayBatch(entries.keys(), checked, { exclusive });
 
     if (batch.paths.length === 0) return Object.freeze({
         trackCount: entries.size,
@@ -68,10 +69,10 @@ export function applyFolderDisplayBatch(app, {
     let geometryLoadRequestCount = 0;
 
     batch.paths.forEach(path => {
-        const { fileHandle } = entries.get(path);
         const display = app.displayState.getDisplay(path);
 
-        if (checked) {
+        if (display.checked) {
+            const fileHandle = entries.get(path)?.fileHandle || display.fileHandle;
             if (display.state === "loaded") mapUpdateRequestCount += 1;
             else geometryLoadRequestCount += 1;
             app.startDisplay(path, fileHandle, {

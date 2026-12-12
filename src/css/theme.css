@@ -1728,6 +1728,26 @@ body.is-track-info-resizing{
     font-size:11px;
 }
 
+.date-tree-year-only{
+    flex:0 0 auto;
+    box-sizing:border-box;
+    min-height:24px;
+    margin-left:6px;
+    padding:2px 6px;
+    border:1px solid var(--border);
+    border-radius:6px;
+    background:var(--panel);
+    color:#1e4e97;
+    font-size:11px;
+    line-height:1.35;
+    white-space:nowrap;
+    cursor:pointer;
+}
+
+.date-tree-year-only:not(:disabled):hover{
+    background:var(--accent-soft);
+}
+
 .date-tree-checkbox,
 .date-tree-group-checkbox{
 
@@ -3652,6 +3672,17 @@ body.is-track-info-resizing{
     .base-map-control{
 
         min-height:44px;
+    }
+
+    .date-tree-year-only{
+        min-height:44px;
+        padding:6px 8px;
+        font-size:11px;
+    }
+
+    .date-tree-group-row:has(> .date-tree-year-only){
+        padding-top:0;
+        padding-bottom:0;
     }
 
     .tree-row,

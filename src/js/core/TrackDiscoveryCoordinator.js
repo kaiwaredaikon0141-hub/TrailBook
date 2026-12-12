@@ -127,6 +127,23 @@ export default class TrackDiscoveryCoordinator {
             this.index.cancel();
             this.dateTree.showCancelled();
         });
+        this.eventBus.on("discovery:year-only-requested", ({ year } = {}) => {
+            if (!this.available || this.mode !== "date" || !this.isCurrent() ||
+                !Number.isInteger(year) || this.index.getStatus() !== "ready") return;
+            const fileEntries = this.index.getEntries()
+                .filter(entry => entry.resolvedDate instanceof Date &&
+                    Number.isFinite(entry.resolvedDate.getTime()) &&
+                    entry.resolvedDate.getFullYear() === year)
+                .map(entry => ({ path: entry.relativePath,
+                    fileHandle: this.fileHandles.get(entry.relativePath) }))
+                .filter(entry => entry.fileHandle);
+            if (fileEntries.length === 0) return;
+            this.eventBus.emit("folder:display-toggled", {
+                path: `year:${year}`, fileEntries, checked: true, exclusive: true,
+                source: "date-tree", preserveMapView: true,
+                preserveSelection: true, displayStateBatch: true
+            });
+        });
         this.eventBus.on("search:filter-changed", ({ filter }) => {
             void this.#setFilter(filter, { persist: true });
         });

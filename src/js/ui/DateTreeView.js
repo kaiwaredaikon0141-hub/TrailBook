@@ -213,6 +213,16 @@ export default class DateTreeView {
         row.querySelector(".date-tree-count").textContent = String(
             this.#countTracks(group)
         );
+        if (group.kind === "year") {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "date-tree-year-only";
+            button.textContent = "この年だけ";
+            button.title = `${group.label}だけを地図に表示（日付不明・ほかの年は非表示）`;
+            button.setAttribute("aria-label", `${group.label}だけを地図に表示`);
+            button.disabled = this.visibilityIndex.getFileEntries(group.id, this.fileHandles).length === 0;
+            row.append(button);
+        }
         item.append(row);
         this.renderedGroupRows.set(group.id, row);
         this.#applyGroupDisplay(row, group.id);
@@ -311,6 +321,16 @@ export default class DateTreeView {
 
     #handleClick(event) {
 
+        const yearButton = event.target.closest(".date-tree-year-only");
+        if (yearButton) {
+            const row = yearButton.closest(ROW_SELECTOR);
+            const group = this.#findGroup(row?.dataset.dateNodeId);
+            if (!yearButton.disabled && group?.kind === "year") {
+                this.eventBus.emit("discovery:year-only-requested", { year: group.key });
+            }
+            return;
+        }
+
         if (event.target.closest(
             ".date-tree-checkbox, .date-tree-group-checkbox"
         )) {
@@ -392,7 +412,7 @@ export default class DateTreeView {
 
         const row = event.target.closest(ROW_SELECTOR);
 
-        if (!row || event.target.matches("input")) {
+        if (!row || event.target.closest("input, button")) {
             return;
         }
 

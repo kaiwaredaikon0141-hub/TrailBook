@@ -176,27 +176,34 @@ export default class DisplayState {
         }
     }
 
-    prepareDisplayBatch(paths, checked) {
+    /** Applies one atomic visibility change; exclusive keeps only requested paths ON. */
+    prepareDisplayBatch(paths, checked, { exclusive = false } = {}) {
 
         const changedPaths = [];
         const previousRequestIds = new Map();
         const previousChecked = new Map();
         const changedAt = Date.now();
+        const requestedPaths = new Set(paths || []);
+        const candidates = exclusive
+            ? checked === true && [...requestedPaths].some(path => this.displays.has(path))
+                ? this.displays.keys() : []
+            : requestedPaths;
 
-        for (const path of new Set(paths || [])) {
+        for (const path of candidates) {
             const display = this.displays.get(path);
+            const nextChecked = exclusive ? requestedPaths.has(path) : checked;
 
             if (!display) continue;
-            if (checked && display.checked &&
+            if (nextChecked && display.checked &&
                 (display.state === "loading" || display.state === "loaded")) {
                 continue;
             }
-            if (!checked && !display.checked && display.state === IDLE) continue;
+            if (!nextChecked && !display.checked && display.state === IDLE) continue;
 
             previousRequestIds.set(path, display.requestId);
             previousChecked.set(path, display.checked);
-            display.checked = checked;
-            if (checked) {
+            display.checked = nextChecked;
+            if (nextChecked) {
                 display.lastUsedAt = changedAt;
                 display.error = null;
                 if (this.cache.has(path)) {
