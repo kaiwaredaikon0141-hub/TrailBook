@@ -136,7 +136,8 @@ async function testProductionYearAction() {
     assert(dateTree.renderedTrackRows.size === 0, "new actions eagerly rendered all Track rows");
     assert(files.every(file => app.mapView.hasDisplay(file.path)), "initial map fixture is incomplete");
     const button = buttonFor(2026);
-    assert(button?.getAttribute("aria-label") === "2026年だけを地図に表示", "year action has no specific accessible name");
+    assert(button?.textContent === "Only" && button.getAttribute("aria-label") === "2026年だけを地図に表示",
+        "year action has the wrong label or no specific accessible name");
     button.scrollIntoView({ block: "center" });
     await flush();
     const rect = button.getBoundingClientRect();
@@ -245,7 +246,7 @@ async function testProductionYearAction() {
     await flush();
     const folderRow = path => app.treeView.folderNodes.get(path);
     const only = folderRow("Mixed").querySelector(".folder-tree-only");
-    assert(only?.textContent === "ここだけ" && only.getAttribute("aria-label").includes("Mixed"),
+    assert(only?.textContent === "Only" && only.getAttribute("aria-label").includes("Mixed"),
         "Folder-only action is missing or has no accessible name");
     assert(!folderRow("").querySelector(".folder-tree-only") &&
         folderRow("Empty").querySelector(".folder-tree-only").disabled,

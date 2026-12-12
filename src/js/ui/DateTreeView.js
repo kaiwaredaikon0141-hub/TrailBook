@@ -217,7 +217,7 @@ export default class DateTreeView {
             const button = document.createElement("button");
             button.type = "button";
             button.className = "date-tree-year-only";
-            button.textContent = "この年だけ";
+            button.textContent = "Only";
             button.title = `${group.label}だけを地図に表示（日付不明・ほかの年は非表示）`;
             button.setAttribute("aria-label", `${group.label}だけを地図に表示`);
             button.disabled = this.visibilityIndex.getFileEntries(group.id, this.fileHandles).length === 0;

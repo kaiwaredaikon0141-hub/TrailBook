@@ -15,7 +15,7 @@ export default class TreeRowPresenter {
         const button = row.ownerDocument.createElement("button");
         button.type = "button";
         button.className = "folder-tree-only";
-        button.textContent = "ここだけ";
+        button.textContent = "Only";
         button.title = "このフォルダと子フォルダのトラックだけを表示";
         button.setAttribute("aria-label", `${name}と子フォルダのトラックだけを表示`);
         row.append(button);
