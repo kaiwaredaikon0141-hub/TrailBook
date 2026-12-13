@@ -14,6 +14,18 @@ function assert(condition, message) {
 }
 const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
 
+function assertSelectedTrackStyle(row, before, mode) {
+    const style = getComputedStyle(row);
+    const after = row.getBoundingClientRect();
+    assert(row.getAttribute("aria-selected") === "true", `${mode}: selection ARIA lost`);
+    assert(style.backgroundColor === "rgb(234, 241, 255)" &&
+        style.color === "rgb(23, 72, 155)" && style.borderRadius === "8px" &&
+        style.boxShadow === "rgb(175, 200, 243) 0px 0px 0px 1px inset",
+    `${mode}: selected row does not use the rounded full-row highlight`);
+    assert(["x", "y", "width", "height"].every(key => after[key] === before[key]),
+        `${mode}: selection moved or resized the row`);
+}
+
 async function run() {
     // Real components and layout, without initialization, file access or map requests.
     const app = new App();
@@ -92,18 +104,33 @@ async function run() {
     assert(checkbox.checked && changes === 1, "native checkbox ON no longer works");
     checkbox.click();
     assert(!checkbox.checked && changes === 2, "native checkbox OFF no longer works");
+    const folderRowRect = row.getBoundingClientRect();
     app.treeView.setSelectedPath("2026_12_06.gpx");
-    assert(row.getAttribute("aria-selected") === "true", "selected row ARIA lost");
-    assert(getComputedStyle(row).backgroundColor === "rgb(234, 241, 255)" &&
-        getComputedStyle(row).color === "rgb(23, 72, 155)",
-    "selected row no longer uses the legible blue presentation");
+    assertSelectedTrackStyle(row, folderRowRect, "Folder (unchecked)");
     app.treeView.setDisplayLoaded("2026_12_06.gpx", "#2563eb");
     app.treeView.setDisplayChecked("2026_12_06.gpx", true);
-    assert(getComputedStyle(row).boxShadow.includes("rgb(37, 99, 235)"),
-        "displayed selected row lost its accent marker");
+    assert(checkbox.checked, "selection styling changed the Folder checkbox");
+    assertSelectedTrackStyle(row, folderRowRect, "Folder (checked)");
     app.treeView.setDisplayError("2026_11_23.gpx");
     assert(getComputedStyle(app.treeView.fileNodes.get("2026_11_23.gpx")).color ===
         "rgb(180, 35, 24)", "error state lost its distinct presentation");
+
+    const dateTree = app.trackDiscoveryCoordinator.dateTree;
+    const samplePath = "2026_12_06.gpx";
+    const sampleTrack = { relativePath: samplePath, displayName: "2026_12_06" };
+    dateTree.element.hidden = false;
+    dateTree.showTree([{ id: "2026-12", kind: "month", label: "12月",
+        children: [sampleTrack] }], {
+        fileHandles: new Map(),
+        getDisplay: () => ({ checked: true, color: "#2563eb" })
+    });
+    dateTree.root.querySelector(".date-tree-group-row").click();
+    const dateRow = dateTree.renderedTrackRows.get(samplePath);
+    const dateRowRect = dateRow.getBoundingClientRect();
+    dateTree.setSelectedPath(samplePath);
+    assertSelectedTrackStyle(dateRow, dateRowRect, "Date");
+    assert(dateRow.querySelector("input").checked, "selection styling changed the Date checkbox");
+    dateTree.element.hidden = true;
 
     const modeButtons = [...app.trackDiscoveryCoordinator.controls.children];
     assert(modeButtons.every(button => button.querySelector(".tb-icon")),

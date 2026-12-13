@@ -1783,13 +1783,22 @@ body.is-track-info-resizing{
     margin:0 6px 0 0;
 }
 
-.date-tree-track-row.is-selected{
+.date-tree-track-row.is-selected,
+.gpx-file.is-selected{
 
     background:var(--accent-soft);
 
     color:#17489b;
 
-    box-shadow:inset 3px 0 0 var(--accent);
+    border-radius:8px;
+
+    box-shadow:inset 0 0 0 1px #afc8f3;
+}
+
+.date-tree-track-row.is-selected .date-tree-track-label,
+.gpx-file.is-selected .tree-label{
+
+    font-weight:600;
 }
 
 .date-tree-track-row.is-loading{
@@ -2835,20 +2844,6 @@ body.is-track-info-resizing{
     cursor:pointer;
 }
 
-.gpx-file.is-selected{
-
-    background:var(--accent-soft);
-
-    color:#17489b;
-
-    box-shadow:inset 3px 0 0 var(--accent);
-}
-
-.gpx-file.is-selected.is-displayed{
-
-    box-shadow:inset 3px 0 0 var(--accent);
-}
-
 .gpx-file.is-loading{
 
     opacity:0.65;
@@ -2869,6 +2864,8 @@ body.is-track-info-resizing{
     color:white;
 
     background:#b42318;
+
+    box-shadow:none;
 }
 
 .map-clear{
