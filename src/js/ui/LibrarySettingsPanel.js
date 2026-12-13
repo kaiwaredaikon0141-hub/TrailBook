@@ -58,6 +58,12 @@ export default class LibrarySettingsPanel {
         return this.conflictDialog.isOpen();
     }
 
+    attachRecoveryDialog(container) {
+
+        // Keep recovery accessible even when the diagnostics are collapsed.
+        container.append(this.conflictDialog.element);
+    }
+
     #create() {
 
         const section = document.createElement("section");

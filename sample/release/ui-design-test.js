@@ -26,6 +26,7 @@ async function run() {
     const diagnostics = new LibraryDiagnosticsPanel();
     maintenance.attachViewStateControls(app.viewStateControls);
     diagnostics.attachPreviousLibrary(app.libraryAccessPanel.previousLibraryStatus);
+    diagnostics.attachSharedSettings(app.librarySettingsPanel);
     diagnostics.attachLibraryRefresh(app.libraryAccessPanel.libraryRefreshDiagnostic);
     diagnostics.attachFastRestore(app.displaySnapshotCoordinator.diagnosticElement);
     footer.append(maintenance.element, diagnostics.element);
@@ -109,6 +110,37 @@ async function run() {
         "Folder/Date navigation icons missing");
     assert(Math.abs(modeButtons[0].getBoundingClientRect().width -
         modeButtons[1].getBoundingClientRect().width) < 1, "unequal navigation tabs");
+    const sharedSettings = app.librarySettingsPanel;
+    const sharedSettingsSummary = sharedSettings.disclosure.querySelector("summary");
+    sharedSettings.render({ source: "shared-json" });
+    assert(diagnostics.disclosure.contains(sharedSettings.element) &&
+        !shell.querySelector(".sidebar-fixed-controls").contains(sharedSettings.element),
+    "shared settings is not in Diagnostics or still occupies primary sidebar space");
+    assert(!diagnostics.disclosure.open &&
+        !sharedSettingsSummary.checkVisibility(),
+    "shared settings is visible with Diagnostics closed");
+    diagnostics.disclosure.open = true;
+    assert(sharedSettings.status.textContent === "Shared settings: Loaded" &&
+        sharedSettingsSummary.checkVisibility(),
+    "opening Diagnostics did not reveal the shared settings status");
+    let reloads = 0;
+    app.eventBus.on("library-settings:reload-requested", () => { reloads += 1; });
+    sharedSettingsSummary.click();
+    sharedSettings.reloadButton.click();
+    assert(sharedSettings.disclosure.open && reloads === 1,
+        "shared settings reload was lost after relocation");
+    sharedSettings.disclosure.open = false;
+    diagnostics.disclosure.open = false;
+    sharedSettings.openConflict();
+    const cancelConflict = document.querySelector(".settings-conflict-cancel");
+    const cancelRect = cancelConflict.getBoundingClientRect();
+    assert(sharedSettings.isConflictOpen() && document.activeElement === cancelConflict &&
+        document.elementFromPoint(cancelRect.x + cancelRect.width / 2,
+            cancelRect.y + cancelRect.height / 2) === cancelConflict &&
+        !diagnostics.disclosure.open,
+    "conflict recovery is inaccessible with Diagnostics closed");
+    cancelConflict.click();
+    assert(!sharedSettings.isConflictOpen(), "conflict recovery could not be dismissed");
     const summaries = [maintenance.disclosure, diagnostics.disclosure,
         offline.element.querySelector(".offline-maps-disclosure")];
     for (const disclosure of summaries) {

@@ -19,6 +19,7 @@ export default class LibraryDiagnosticsPanel {
                         data-diagnostics-section="previous">
                         <h4>Previous Library</h4>
                     </section>
+                    <div data-diagnostics-section="shared-settings"></div>
                     <div data-diagnostics-section="fast-restore"></div>
                     <div data-diagnostics-section="library-refresh"></div>
                 </div>
@@ -37,6 +38,12 @@ export default class LibraryDiagnosticsPanel {
     attachPreviousLibrary(element) {
 
         this.#append("previous", [element]);
+    }
+
+    attachSharedSettings(panel) {
+
+        this.#append("shared-settings", [panel.element]);
+        panel.attachRecoveryDialog(this.element);
     }
 
     attachFastRestore(element) {

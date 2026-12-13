@@ -176,6 +176,7 @@ window.addEventListener("DOMContentLoaded", () => {
     libraryDiagnostics.attachPreviousLibrary(
         app.libraryAccessPanel.previousLibraryStatus
     );
+    libraryDiagnostics.attachSharedSettings(app.librarySettingsPanel);
     libraryDiagnostics.attachFastRestore(
         app.displaySnapshotCoordinator.diagnosticElement
     );

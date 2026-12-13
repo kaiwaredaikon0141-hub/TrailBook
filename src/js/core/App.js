@@ -180,7 +180,6 @@ export default class App {
 
         this.treeView.element.querySelector("h3").after(
             this.libraryAccessPanel.element,
-            this.librarySettingsPanel.element,
             this.viewStateControls.element,
             this.searchView.element
         );
