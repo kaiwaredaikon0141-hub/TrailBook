@@ -20,6 +20,7 @@ export default class TrackEditingCoordinator {
         resolveEditableEntry = async path => getFileEntry(path),
         getLibraryToken = () => null,
         getAvailabilityContext = () => ({}),
+        showLibraryAccess = () => {},
         subscribeAvailabilityChanges = () => () => {},
         refreshEditedFile = async () => true,
         setSaveBusy = () => {},
@@ -48,6 +49,7 @@ export default class TrackEditingCoordinator {
         this.resolveEditableEntry = resolveEditableEntry;
         this.getLibraryToken = getLibraryToken;
         this.getAvailabilityContext = getAvailabilityContext;
+        this.showLibraryAccess = showLibraryAccess;
         this.subscribeAvailabilityChanges = subscribeAvailabilityChanges;
         this.refreshEditedFile = refreshEditedFile;
         this.setSaveBusy = setSaveBusy;
@@ -655,6 +657,7 @@ export default class TrackEditingCoordinator {
             this.#showWorkingState();
         });
         this.panel.on("edit", () => void this.start());
+        this.panel.on("library-access", () => this.showLibraryAccess());
         this.panel.on("tolerance", value => this.schedulePreview(value));
         this.panel.on("mode", mode => this.previewLayers.setMode(mode));
         this.panel.on(
@@ -765,6 +768,13 @@ export default class TrackEditingCoordinator {
         }
         // Fast Restore can resolve a real file before the Library model exists.
         this.panel.setSourceWritable?.(!mobile && (writableLibrary || editingAvailable));
+        const needsLibraryAccess = !mobile && selectedPath && !editingAvailable &&
+            sourceReadOnly !== true && (writableLibrary || context.provisional);
+        this.panel.setLibraryAccessGuidance?.(needsLibraryAccess
+            ? canResolve
+                ? "元のフォルダで選択したGPXを開けません。"
+                : "編集するには元のGPXフォルダへの接続が必要です。"
+            : "");
         this.panel.setEditingAvailable?.(editingAvailable);
         this.setEditAvailability(editingAvailable);
         return editingAvailable;

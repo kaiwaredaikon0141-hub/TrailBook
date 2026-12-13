@@ -440,11 +440,13 @@ window.addEventListener("DOMContentLoaded", () => {
             const directoryHandle = previous.handle || currentHandle;
 
             return {
-                mobile: matchMedia("(max-width: 768px)").matches,
+                mobile: matchMedia("(max-width: 768px), (max-height: 500px) and (pointer: coarse)").matches,
+                provisional: app.librarySnapshotService.isProvisional(),
                 directoryHandle,
                 permission: previous.permission
             };
         },
+        showLibraryAccess: () => app.libraryAccessPanel.showChangeOptions(),
         resolveEditableEntry: (path, directoryHandle) =>
             selectedTrackFileResolver.resolve(directoryHandle, path),
         subscribeAvailabilityChanges: listener =>

@@ -17,6 +17,8 @@ export default class TrackEditingPanel {
         this.element = this.#create(defaultToleranceMeters);
         this.body = this.element.querySelector(".track-editor-body");
         this.editButton = this.element.querySelector("[data-editor-action='edit']");
+        this.libraryAccess = this.element.querySelector(".editor-library-access");
+        this.libraryAccessMessage = this.libraryAccess.querySelector("p");
         this.toleranceInput = this.element.querySelector(".editor-tolerance");
         this.dateInput = this.element.querySelector(".editor-start-date");
         this.currentStartTime = this.element.querySelector(".editor-current-start");
@@ -99,8 +101,15 @@ export default class TrackEditingPanel {
 
         if (this.sourceWritable === next) return false;
         this.sourceWritable = next;
-        this.element.hidden = !next;
+        this.element.hidden = !next && this.libraryAccess.hidden;
         return true;
+    }
+
+    setLibraryAccessGuidance(message) {
+
+        this.libraryAccessMessage.textContent = message;
+        this.libraryAccess.hidden = !message;
+        this.element.hidden = !this.sourceWritable && !message;
     }
 
     getTolerance() {
@@ -438,6 +447,12 @@ export default class TrackEditingPanel {
             <div class="track-editor-launch">
                 <strong id="track-editor-title">Track Editor</strong>
                 <button type="button" data-editor-action="edit">編集</button>
+            </div>
+            <div class="editor-library-access" hidden>
+                <p role="status"></p>
+                <button type="button" data-editor-action="library-access">
+                    ライブラリの接続を確認
+                </button>
             </div>
             <span class="editor-draft-status" role="status"
                 aria-live="polite"></span>

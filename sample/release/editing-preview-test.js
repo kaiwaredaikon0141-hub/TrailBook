@@ -14,6 +14,7 @@ import LayerManager from "../../src/js/map/LayerManager.js";
 import TrackSimplificationService from "../../src/js/services/TrackSimplificationService.js";
 import SelectedTrackFileResolver from "../../src/js/services/SelectedTrackFileResolver.js";
 import SelectionState from "../../src/js/state/SelectionState.js";
+import LibraryAccessPanel from "../../src/js/ui/LibraryAccessPanel.js";
 import TrackEditingInteractionGuard from "../../src/js/ui/TrackEditingInteractionGuard.js";
 import TrackEditingPanel from "../../src/js/ui/TrackEditingPanel.js";
 import TrackInfoView from "../../src/js/ui/TrackInfoView.js";
@@ -853,6 +854,8 @@ async function testRestoredEditorVisibility() {
     const selectionState = new SelectionState();
     const panel = new TrackEditingPanel();
     const trackInfo = new TrackInfoView();
+    const libraryAccess = new LibraryAccessPanel();
+    libraryAccess.setProvisionalLibrary(true);
     const container = document.createElement("div");
     const path = "trip.gpx";
     let library = null;
@@ -860,6 +863,9 @@ async function testRestoredEditorVisibility() {
     let reads = 0;
     let start;
     let notifyPermissions;
+    let directoryHandle = null;
+    let permission = "unknown";
+    let mobile = false;
     const fileHandle = { kind: "file", name: path, async createWritable() {
         throw new Error("Showing the editor must not write GPX");
     } };
@@ -876,7 +882,10 @@ async function testRestoredEditorVisibility() {
         eventBus, selectionState, mapView: new MapViewFake(), panel,
         getFileEntry: () => null,
         getLibraryToken: () => library,
-        getAvailabilityContext: () => ({ mobile: false, directoryHandle: handle, permission: "granted" }),
+        getAvailabilityContext: () => ({
+            mobile, provisional: library === null, directoryHandle, permission
+        }),
+        showLibraryAccess: () => libraryAccess.showChangeOptions(),
         resolveEditableEntry: (selectedPath, directory) => resolver.resolve(directory, selectedPath),
         subscribeAvailabilityChanges: listener => { notifyPermissions = listener; },
         setEditAvailability: available => trackInfo.setEditPresentation(available),
@@ -884,7 +893,7 @@ async function testRestoredEditorVisibility() {
         saveService: { async inspectBackup() { return { exists: false }; } },
         previewLayers: new PreviewLayersFake(), interactionGuard: new InteractionGuardFake()
     });
-    container.append(trackInfo.element);
+    container.append(trackInfo.element, libraryAccess.element);
     document.body.append(container);
     coordinator.attach(container);
     trackInfo.setEditHandler(() => { start = coordinator.start(); });
@@ -898,8 +907,35 @@ async function testRestoredEditorVisibility() {
     assert(panel.element.hidden && trackInfo.editButton.disabled,
         "restored Library exposed the Editor before selecting a file");
     await select(path);
+    const guidance = panel.element.querySelector(".editor-library-access");
+    const accessButton = panel.element.querySelector("[data-editor-action='library-access']");
+    assert(!panel.element.hidden && !guidance.hidden && panel.body.hidden,
+        "cached selection without a previous handle hid the Editor access guidance");
+    assert(panel.editButton.disabled && trackInfo.editButton.disabled &&
+        resolves === 0 && reads === 0,
+        "cached selection without a previous handle attempted to open a GPX");
+    accessButton.click();
+    assert(libraryAccess.libraryChange.open &&
+        document.activeElement === libraryAccess.manualLibraryButton,
+        "Editor did not open and focus the existing folder selector");
+    libraryAccess.libraryChange.open = false;
+    libraryAccess.setLibraryRefreshState({ canManualRefresh: true });
+    directoryHandle = handle;
+    permission = "prompt";
+    notifyPermissions();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert(!panel.element.hidden && !guidance.hidden && panel.editButton.disabled &&
+        resolves === 0, "prompt permission hid the Editor or tried to use the handle");
+    accessButton.click();
+    assert(libraryAccess.libraryChange.open &&
+        document.activeElement === libraryAccess.libraryRefreshButton,
+        "Editor did not focus the existing refresh action with a previous handle");
+    permission = "granted";
+    notifyPermissions();
+    await new Promise(resolve => setTimeout(resolve, 0));
     assert(!trackInfo.editButton.disabled && !panel.editButton.disabled,
         "restored writable file did not enable Edit");
+    assert(guidance.hidden, "permission recovery left obsolete Editor access guidance visible");
     assert(!panel.element.hidden && panel.element.getClientRects().length > 0 &&
         panel.body.hidden && reads === 0,
     "a restored writable Track enabled Edit but left the Editor hidden or read GPX on selection");
@@ -911,8 +947,14 @@ async function testRestoredEditorVisibility() {
     await new Promise(resolve => setTimeout(resolve, 0));
     assert(!panel.element.hidden, "same-source permission update hid the restored Editor");
     await select("missing.gpx");
+    assert(!panel.element.hidden && !guidance.hidden && panel.editButton.disabled &&
+        trackInfo.editButton.disabled && reads === 1,
+        "missing restored Track did not give guidance or allowed editing");
+    mobile = true;
+    await select(path);
     assert(panel.element.hidden && trackInfo.editButton.disabled,
-        "missing restored Track retained a visible Editor");
+        "mobile displayed restored Editor access guidance");
+    mobile = false;
     library = { capabilities: { readOnly: true } };
     const beforeReadOnly = resolves;
     await select(path);

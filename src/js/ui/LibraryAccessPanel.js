@@ -105,6 +105,20 @@ export default class LibraryAccessPanel {
         );
     }
 
+    showChangeOptions() {
+
+        if (this.libraryChange.hidden || this.element.hidden) return;
+
+        this.libraryChange.open = true;
+        const control = !this.libraryRefreshButton.hidden &&
+            !this.libraryRefreshButton.disabled
+            ? this.libraryRefreshButton
+            : this.folderPickerMode === "file-list"
+                ? this.manualDirectoryInput : this.manualLibraryButton;
+        if (control.disabled) this.libraryChange.querySelector("summary").focus();
+        else control.focus();
+    }
+
     showInitial() {
 
         this.#show(
