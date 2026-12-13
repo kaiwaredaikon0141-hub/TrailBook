@@ -221,6 +221,11 @@ input[type="range"]{
     font-size:12px;
 }
 
+.sidebar-shell:has(.offline-maps-disclosure[open]){
+
+    overflow-y:auto;
+}
+
 .offline-maps-disclosure > summary{
 
     box-sizing:border-box;
@@ -410,6 +415,13 @@ input[type="range"]{
     min-width:0;
 
     flex:0 0 auto;
+}
+
+.library-sidebar-footer > .offline-maps-panel{
+
+    margin-bottom:0;
+
+    border-bottom:0;
 }
 
 .library-maintenance-panel{
@@ -3399,11 +3411,6 @@ body.is-track-info-resizing{
         overflow-x:clip;
 
         overflow-y:visible;
-    }
-
-    .sidebar-shell:has(.offline-maps-disclosure[open]){
-
-        overflow-y:auto;
     }
 
     .sidebar-shell:has(.offline-maps-disclosure[open]) > .sidebar{

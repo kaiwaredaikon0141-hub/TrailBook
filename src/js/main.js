@@ -138,10 +138,7 @@ window.addEventListener("DOMContentLoaded", () => {
 
     app.mapView.setOfflineTileResolver(offlineTileResolver);
     app.mapView.setPMTilesArchiveStore(packageArchiveStore);
-    sidebarFixedControls?.append(
-        app.mapView.sidebarDisplayControls,
-        offlineMapsPanel.element
-    );
+    sidebarFixedControls?.append(app.mapView.sidebarDisplayControls);
     const trackTimeFilter = new TrackTimeFilterController({
         discoveryCoordinator: app.trackDiscoveryCoordinator,
         displayState: app.displayState,
@@ -149,8 +146,6 @@ window.addEventListener("DOMContentLoaded", () => {
         mapView: app.mapView
     });
     trackTimeFilter.attach(sidebarFixedControls);
-    void offlineMapsController.attach();
-    void offlineMapPackagesController.attach();
     const libraryDiagnostics = new LibraryDiagnosticsPanel();
 
     libraryMaintenance.attachViewStateControls(app.viewStateControls);
@@ -187,10 +182,13 @@ window.addEventListener("DOMContentLoaded", () => {
 
     sidebarFooter.className = "library-sidebar-footer";
     sidebarFooter.append(
+        offlineMapsPanel.element,
         libraryMaintenance.element,
         libraryDiagnostics.element
     );
     app.trackDiscoveryCoordinator.sidebarShell?.append(sidebarFooter);
+    void offlineMapsController.attach();
+    void offlineMapPackagesController.attach();
 
     const currentElevation = new CurrentElevationController({
         provider: new GSIElevationProvider(), view: app.statusBar
@@ -511,7 +509,7 @@ window.addEventListener("DOMContentLoaded", () => {
         setBusy: busy => app.toolbar.setFolderPickerBusy(busy)
     });
     batchSimplification.attach(sidebarFooter, {
-        before: libraryMaintenance.element
+        before: offlineMapsPanel.element
     });
     app.eventBus.on("library:source-changed", () => {
         batchSimplification.refreshAvailability();

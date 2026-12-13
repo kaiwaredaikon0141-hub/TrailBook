@@ -29,11 +29,11 @@ async function run() {
     diagnostics.attachSharedSettings(app.librarySettingsPanel);
     diagnostics.attachLibraryRefresh(app.libraryAccessPanel.libraryRefreshDiagnostic);
     diagnostics.attachFastRestore(app.displaySnapshotCoordinator.diagnosticElement);
-    footer.append(maintenance.element, diagnostics.element);
-    shell.append(footer);
     const offline = new OfflineMapsPanel();
+    footer.append(offline.element, maintenance.element, diagnostics.element);
+    shell.append(footer);
     shell.querySelector(".sidebar-fixed-controls").append(
-        app.mapView.sidebarDisplayControls, offline.element
+        app.mapView.sidebarDisplayControls
     );
     app.librarySettingsPanel.setAvailable(true);
     app.libraryAccessPanel.showInitial();
@@ -141,8 +141,30 @@ async function run() {
     "conflict recovery is inaccessible with Diagnostics closed");
     cancelConflict.click();
     assert(!sharedSettings.isConflictOpen(), "conflict recovery could not be dismissed");
+    const offlineSummary = offline.disclosure.querySelector("summary");
+    assert(offline.element.parentElement === footer &&
+        offline.element.nextElementSibling === maintenance.element &&
+        (shell.querySelector(".sidebar").compareDocumentPosition(offline.element) &
+            Node.DOCUMENT_POSITION_FOLLOWING),
+    "Offline Maps is not a separate lower utility after the Track list");
+    offlineSummary.scrollIntoView({ block: "center" });
+    const summaryRect = offlineSummary.getBoundingClientRect();
+    assert(document.elementFromPoint(summaryRect.x + summaryRect.width / 2,
+        summaryRect.y + summaryRect.height / 2) === offlineSummary,
+    "collapsed Offline Maps entry cannot be reached");
+    offlineSummary.click();
+    offline.packageFileInput.scrollIntoView({ block: "center" });
+    const importRect = offline.packageFileInput.getBoundingClientRect();
+    assert(offline.disclosure.open && getComputedStyle(shell).overflowY === "auto" &&
+        document.elementFromPoint(importRect.x + importRect.width / 2,
+            importRect.y + importRect.height / 2) === offline.packageFileInput,
+    "opened lower panel cannot be scrolled to the native PMTiles import input");
+    assert(!mobile || getComputedStyle(shell.querySelector(".sidebar")).overflowY === "visible",
+        "moving Offline Maps introduced a second mobile scroll area");
+    offline.disclosure.open = false;
+    shell.scrollTop = 0;
     const summaries = [maintenance.disclosure, diagnostics.disclosure,
-        offline.element.querySelector(".offline-maps-disclosure")];
+        offline.disclosure];
     for (const disclosure of summaries) {
         assert(!disclosure.open, "utility section expanded by redesign");
         disclosure.querySelector("summary").click();
