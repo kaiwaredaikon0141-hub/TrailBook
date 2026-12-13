@@ -865,12 +865,20 @@ async function testRestoredEditorVisibility() {
     let notifyPermissions;
     let directoryHandle = null;
     let permission = "unknown";
+    let actualPermission = "prompt";
+    let permissionQueries = 0;
+    let permissionRequests = 0;
     let mobile = false;
     const fileHandle = { kind: "file", name: path, async createWritable() {
         throw new Error("Showing the editor must not write GPX");
     } };
     const handle = {
         kind: "directory",
+        async queryPermission() { permissionQueries += 1; return actualPermission; },
+        async requestPermission() {
+            permissionRequests += 1;
+            return actualPermission;
+        },
         async getDirectoryHandle() { throw new Error("unexpected directory lookup"); },
         async getFileHandle(name) {
             resolves += 1;
@@ -885,6 +893,7 @@ async function testRestoredEditorVisibility() {
         getAvailabilityContext: () => ({
             mobile, provisional: library === null, directoryHandle, permission
         }),
+        queryDirectoryPermission: directory => directory.queryPermission({ mode: "read" }),
         showLibraryAccess: () => libraryAccess.showChangeOptions(),
         resolveEditableEntry: (selectedPath, directory) => resolver.resolve(directory, selectedPath),
         subscribeAvailabilityChanges: listener => { notifyPermissions = listener; },
@@ -898,9 +907,9 @@ async function testRestoredEditorVisibility() {
     coordinator.attach(container);
     trackInfo.setEditHandler(() => { start = coordinator.start(); });
     const select = async selectedPath => {
-        if (selectedPath) selectionState.select(selectedPath, "map");
-        else selectionState.clear("map");
-        eventBus.emit("selection:changed", { path: selectedPath });
+        const change = selectedPath ? selectionState.select(selectedPath, "map")
+            : selectionState.clear("map");
+        if (change) eventBus.emit("selection:changed", { path: change.selectedPath });
         await new Promise(resolve => setTimeout(resolve, 0));
     };
 
@@ -912,7 +921,7 @@ async function testRestoredEditorVisibility() {
     assert(!panel.element.hidden && !guidance.hidden && panel.body.hidden,
         "cached selection without a previous handle hid the Editor access guidance");
     assert(panel.editButton.disabled && trackInfo.editButton.disabled &&
-        resolves === 0 && reads === 0,
+        permissionQueries === 0 && resolves === 0 && reads === 0,
         "cached selection without a previous handle attempted to open a GPX");
     accessButton.click();
     assert(libraryAccess.libraryChange.open &&
@@ -925,16 +934,18 @@ async function testRestoredEditorVisibility() {
     notifyPermissions();
     await new Promise(resolve => setTimeout(resolve, 0));
     assert(!panel.element.hidden && !guidance.hidden && panel.editButton.disabled &&
-        resolves === 0, "prompt permission hid the Editor or tried to use the handle");
+        resolves === 0,
+        "prompt permission hid the Editor or tried to use the handle");
     accessButton.click();
     assert(libraryAccess.libraryChange.open &&
         document.activeElement === libraryAccess.libraryRefreshButton,
         "Editor did not focus the existing refresh action with a previous handle");
-    permission = "granted";
-    notifyPermissions();
-    await new Promise(resolve => setTimeout(resolve, 0));
+    // The browser can grant the saved handle without a new persistence event.
+    actualPermission = "granted";
+    await select(null);
+    await select(path);
     assert(!trackInfo.editButton.disabled && !panel.editButton.disabled,
-        "restored writable file did not enable Edit");
+        "a stale prompt status blocked editing despite a granted browser handle");
     assert(guidance.hidden, "permission recovery left obsolete Editor access guidance visible");
     assert(!panel.element.hidden && panel.element.getClientRects().length > 0 &&
         panel.body.hidden && reads === 0,
@@ -943,9 +954,27 @@ async function testRestoredEditorVisibility() {
     assert(await start && !panel.element.hidden && !panel.body.hidden && reads === 1,
         "Track Info Edit did not open the visible Editor during restore");
     coordinator.cancel({ restoreFocus: false });
+    permission = "granted";
     notifyPermissions();
     await new Promise(resolve => setTimeout(resolve, 0));
     assert(!panel.element.hidden, "same-source permission update hid the restored Editor");
+    library = { capabilities: { readOnly: false }, rootFolder: { handle } };
+    // Saving a Previous Library record is not required to edit the open Folder.
+    permission = "unknown";
+    await select(null);
+    await select(path);
+    assert(!panel.editButton.disabled && guidance.hidden,
+        "the open writable Folder required successful Previous Library persistence");
+    // A saved granted status must not let a revoked browser handle through.
+    permission = "granted";
+    actualPermission = "denied";
+    const beforeDenied = resolves;
+    await select(null);
+    await select(path);
+    assert(panel.editButton.disabled && !guidance.hidden && resolves === beforeDenied,
+        "stale granted status bypassed browser permission denial");
+    library = null;
+    actualPermission = "granted";
     await select("missing.gpx");
     assert(!panel.element.hidden && !guidance.hidden && panel.editButton.disabled &&
         trackInfo.editButton.disabled && reads === 1,
@@ -957,9 +986,12 @@ async function testRestoredEditorVisibility() {
     mobile = false;
     library = { capabilities: { readOnly: true } };
     const beforeReadOnly = resolves;
+    await select(null);
     await select(path);
     assert(panel.element.hidden && trackInfo.editButton.disabled && resolves === beforeReadOnly &&
         !await coordinator.start(), "read-only Library reused a previous writable handle");
+    assert(permissionQueries > 0 && permissionRequests === 0,
+        "checking editor availability prompted for permission instead of querying it");
     container.remove();
 }
 

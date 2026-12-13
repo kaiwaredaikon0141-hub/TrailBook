@@ -20,6 +20,7 @@ export default class TrackEditingCoordinator {
         resolveEditableEntry = async path => getFileEntry(path),
         getLibraryToken = () => null,
         getAvailabilityContext = () => ({}),
+        queryDirectoryPermission = null,
         showLibraryAccess = () => {},
         subscribeAvailabilityChanges = () => () => {},
         refreshEditedFile = async () => true,
@@ -49,6 +50,7 @@ export default class TrackEditingCoordinator {
         this.resolveEditableEntry = resolveEditableEntry;
         this.getLibraryToken = getLibraryToken;
         this.getAvailabilityContext = getAvailabilityContext;
+        this.queryDirectoryPermission = queryDirectoryPermission;
         this.showLibraryAccess = showLibraryAccess;
         this.subscribeAvailabilityChanges = subscribeAvailabilityChanges;
         this.refreshEditedFile = refreshEditedFile;
@@ -723,12 +725,14 @@ export default class TrackEditingCoordinator {
         const selectedPath = this.selectionState.getSelectedPath();
         const context = this.getAvailabilityContext(selectedPath) || {};
         const mobile = Boolean(context.mobile);
-        const permission = context.permission || "unknown";
-        const canResolve = !mobile && sourceReadOnly !== true &&
-            Boolean(selectedPath && context.directoryHandle) && permission === "granted";
+        const directoryHandle = context.directoryHandle;
+        const canCheckFile = !mobile && sourceReadOnly !== true &&
+            Boolean(selectedPath && directoryHandle);
+        const isCurrent = () => requestId === this.editabilityRequestId &&
+            selectedPath === this.selectionState.getSelectedPath();
         let entry = null;
 
-        if (!canResolve || writableLibrary) {
+        if (!canCheckFile || writableLibrary) {
             this.panel.setSourceWritable?.(!mobile && writableLibrary);
         }
 
@@ -739,18 +743,15 @@ export default class TrackEditingCoordinator {
         this.panel.setEditingAvailable?.(false);
         this.setEditAvailability(false);
 
+        // The saved-handle status is diagnostic, not a live permission check.
+        const permission = canCheckFile && this.queryDirectoryPermission
+            ? await this.queryDirectoryPermission(directoryHandle)
+            : context.permission;
+        if (!isCurrent()) return false;
+        const canResolve = canCheckFile && permission === "granted";
         if (canResolve) {
-            entry = await this.resolveEditableEntry(
-                selectedPath,
-                context.directoryHandle
-            );
-        }
-
-        if (
-            requestId !== this.editabilityRequestId ||
-            selectedPath !== this.selectionState.getSelectedPath()
-        ) {
-            return false;
+            entry = await this.resolveEditableEntry(selectedPath, directoryHandle);
+            if (!isCurrent()) return false;
         }
 
         const writeCapability = Boolean(

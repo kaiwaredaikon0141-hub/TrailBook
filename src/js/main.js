@@ -433,19 +433,18 @@ window.addEventListener("DOMContentLoaded", () => {
         getLibraryToken: () => app.currentLibrary,
         getAvailabilityContext: () => {
             const library = app.currentLibrary;
-            const previous = app.previousLibraryCoordinator.getRefreshContext();
-            const currentHandle = library?.readOnly
-                ? null
-                : library?.rootFolder?.handle || null;
-            const directoryHandle = previous.handle || currentHandle;
+            const directoryHandle = library
+                ? library.rootFolder?.handle
+                : app.previousLibraryCoordinator.getRefreshHandle();
 
             return {
                 mobile: matchMedia("(max-width: 768px), (max-height: 500px) and (pointer: coarse)").matches,
                 provisional: app.librarySnapshotService.isProvisional(),
-                directoryHandle,
-                permission: previous.permission
+                directoryHandle
             };
         },
+        queryDirectoryPermission: handle =>
+            app.previousLibraryCoordinator.queryRefreshPermission(handle),
         showLibraryAccess: () => app.libraryAccessPanel.showChangeOptions(),
         resolveEditableEntry: (path, directoryHandle) =>
             selectedTrackFileResolver.resolve(directoryHandle, path),
