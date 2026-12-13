@@ -41,9 +41,12 @@ export default class TrackTimeRangeControl {
 
     setDays(days) {
 
-        this.days = [...new Set(days)]
+        const nextDays = [...new Set(days)]
             .filter(day => Number.isFinite(day))
             .sort((first, second) => first - second);
+        if (nextDays.length === this.days.length &&
+            nextDays.every((day, index) => day === this.days[index])) return;
+        this.days = nextDays;
         const maximum = Math.max(0, this.days.length - 1);
 
         [this.startInput, this.endInput].forEach(input => {
@@ -128,9 +131,9 @@ export default class TrackTimeRangeControl {
             </label>
             <div class="track-time-inputs">
                 <label>開始 <output class="track-time-start-label">—</output>
-                    <input class="track-time-start" type="range" step="1"></label>
+                    <input class="track-time-start" type="range" step="1" disabled></label>
                 <label>終了 <output class="track-time-end-label">—</output>
-                    <input class="track-time-end" type="range" step="1"></label>
+                    <input class="track-time-end" type="range" step="1" disabled></label>
             </div>
             <p class="track-time-status" role="status" aria-live="polite"></p>
         `;

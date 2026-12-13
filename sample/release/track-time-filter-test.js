@@ -83,8 +83,18 @@ async function run() {
     controller.attach(document.body);
     assert(!controller.view.element.hidden,
         "desktop time range control is not available");
+    const inputs = controller.view.element.querySelector(".track-time-inputs");
+    const toggle = controller.view.enabledInput;
+    assert(getComputedStyle(inputs).display === "none" && inputs.getBoundingClientRect().height === 0 &&
+        toggle.getBoundingClientRect().height > 0 && !toggle.checked,
+    "unchecked time filter did not hide its controls while keeping the checkbox available");
+    assert(controller.view.status.getBoundingClientRect().height === 0,
+        "empty status still takes up space in the collapsed filter");
     assert(await controller.setEnabled(true) && builds === 1,
         "time range did not build the Discovery Index once");
+    assert(getComputedStyle(inputs).display === "grid" && inputs.getBoundingClientRect().height > 0 &&
+        !controller.view.startInput.disabled && !controller.view.endInput.disabled,
+    "enabling the time filter did not reveal usable sliders");
     assert(mapView.visibility.get("early.gpx") &&
         mapView.visibility.get("middle.gpx") &&
         mapView.visibility.get("late.gpx") &&
@@ -103,9 +113,19 @@ async function run() {
     await controller.setEnabled(false);
     assert(mapView.clearCount === 1,
         "disabling the time range did not restore normal Track presentation");
+    assert(getComputedStyle(inputs).display === "none" && controller.view.status.getBoundingClientRect().height === 0,
+        "disabling the time filter left slider or status space visible");
+    toggle.click();
+    await Promise.resolve();
+    assert(getComputedStyle(inputs).display === "grid" &&
+        controller.view.startInput.value === "1" && controller.view.endInput.value === "1" &&
+        mapView.visibility.get("middle.gpx") && !mapView.visibility.get("early.gpx"),
+    "re-enabling the same timeline lost the selected range");
     eventBus.emit("library:source-changed");
     assert(mapView.clearCount === 2,
         "library change did not clear transient time presentation");
+    assert(getComputedStyle(inputs).display === "none" && controller.view.getRange() === null,
+        "library change did not collapse and clear the range controls");
     assert(!/displayState\.set|localStorage|trailbook\.json/.test(
         await fetch("../../src/js/core/TrackTimeFilterController.js")
             .then(response => response.text())
