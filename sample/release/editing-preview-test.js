@@ -16,6 +16,7 @@ import SelectedTrackFileResolver from "../../src/js/services/SelectedTrackFileRe
 import SelectionState from "../../src/js/state/SelectionState.js";
 import TrackEditingInteractionGuard from "../../src/js/ui/TrackEditingInteractionGuard.js";
 import TrackEditingPanel from "../../src/js/ui/TrackEditingPanel.js";
+import TrackInfoView from "../../src/js/ui/TrackInfoView.js";
 import MapView from "../../src/js/ui/MapView.js";
 
 const output = document.getElementById("result");
@@ -847,6 +848,79 @@ async function testCurrentPermissionHydration() {
         "Track selected after permission hydration did not enable editing");
 }
 
+async function testRestoredEditorVisibility() {
+    const eventBus = new EventBus();
+    const selectionState = new SelectionState();
+    const panel = new TrackEditingPanel();
+    const trackInfo = new TrackInfoView();
+    const container = document.createElement("div");
+    const path = "trip.gpx";
+    let library = null;
+    let resolves = 0;
+    let reads = 0;
+    let start;
+    let notifyPermissions;
+    const fileHandle = { kind: "file", name: path, async createWritable() {
+        throw new Error("Showing the editor must not write GPX");
+    } };
+    const handle = {
+        kind: "directory",
+        async getDirectoryHandle() { throw new Error("unexpected directory lookup"); },
+        async getFileHandle(name) {
+            resolves += 1;
+            return name === path ? fileHandle : null;
+        }
+    };
+    const resolver = new SelectedTrackFileResolver();
+    const coordinator = new TrackEditingCoordinator({
+        eventBus, selectionState, mapView: new MapViewFake(), panel,
+        getFileEntry: () => null,
+        getLibraryToken: () => library,
+        getAvailabilityContext: () => ({ mobile: false, directoryHandle: handle, permission: "granted" }),
+        resolveEditableEntry: (selectedPath, directory) => resolver.resolve(directory, selectedPath),
+        subscribeAvailabilityChanges: listener => { notifyPermissions = listener; },
+        setEditAvailability: available => trackInfo.setEditPresentation(available),
+        sourceLoader: { async load() { reads += 1; return createSource(); } },
+        saveService: { async inspectBackup() { return { exists: false }; } },
+        previewLayers: new PreviewLayersFake(), interactionGuard: new InteractionGuardFake()
+    });
+    container.append(trackInfo.element);
+    document.body.append(container);
+    coordinator.attach(container);
+    trackInfo.setEditHandler(() => { start = coordinator.start(); });
+    const select = async selectedPath => {
+        if (selectedPath) selectionState.select(selectedPath, "map");
+        else selectionState.clear("map");
+        eventBus.emit("selection:changed", { path: selectedPath });
+        await new Promise(resolve => setTimeout(resolve, 0));
+    };
+
+    assert(panel.element.hidden && trackInfo.editButton.disabled,
+        "restored Library exposed the Editor before selecting a file");
+    await select(path);
+    assert(!trackInfo.editButton.disabled && !panel.editButton.disabled,
+        "restored writable file did not enable Edit");
+    assert(!panel.element.hidden && panel.element.getClientRects().length > 0 &&
+        panel.body.hidden && reads === 0,
+    "a restored writable Track enabled Edit but left the Editor hidden or read GPX on selection");
+    trackInfo.editButton.click();
+    assert(await start && !panel.element.hidden && !panel.body.hidden && reads === 1,
+        "Track Info Edit did not open the visible Editor during restore");
+    coordinator.cancel({ restoreFocus: false });
+    notifyPermissions();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert(!panel.element.hidden, "same-source permission update hid the restored Editor");
+    await select("missing.gpx");
+    assert(panel.element.hidden && trackInfo.editButton.disabled,
+        "missing restored Track retained a visible Editor");
+    library = { capabilities: { readOnly: true } };
+    const beforeReadOnly = resolves;
+    await select(path);
+    assert(panel.element.hidden && trackInfo.editButton.disabled && resolves === beforeReadOnly &&
+        !await coordinator.start(), "read-only Library reused a previous writable handle");
+    container.remove();
+}
+
 async function testPreviousLibraryAvailabilityNotification() {
     let permission = "prompt";
     const handle = {
@@ -1633,6 +1707,7 @@ async function run() {
     await testAvailabilityGeneration();
     await testPermissionAvailabilityPropagation();
     await testCurrentPermissionHydration();
+    await testRestoredEditorVisibility();
     await testPreviousLibraryAvailabilityNotification();
     testPreviewLayers();
     testDenseTrackMoveExclusivity();

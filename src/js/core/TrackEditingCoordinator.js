@@ -716,15 +716,18 @@ export default class TrackEditingCoordinator {
         const library = this.getLibraryToken();
         const sourceReadOnly = library?.capabilities?.readOnly ??
             library?.readOnly;
-
-        this.panel.setSourceWritable?.(
-            Boolean(library) && sourceReadOnly !== true
-        );
+        const writableLibrary = Boolean(library) && sourceReadOnly !== true;
         const selectedPath = this.selectionState.getSelectedPath();
         const context = this.getAvailabilityContext(selectedPath) || {};
         const mobile = Boolean(context.mobile);
         const permission = context.permission || "unknown";
+        const canResolve = !mobile && sourceReadOnly !== true &&
+            Boolean(selectedPath && context.directoryHandle) && permission === "granted";
         let entry = null;
+
+        if (!canResolve || writableLibrary) {
+            this.panel.setSourceWritable?.(!mobile && writableLibrary);
+        }
 
         if (!this.session && !this.loading) {
             this.editableEntry = null;
@@ -733,10 +736,7 @@ export default class TrackEditingCoordinator {
         this.panel.setEditingAvailable?.(false);
         this.setEditAvailability(false);
 
-        if (
-            !mobile && selectedPath && context.directoryHandle &&
-            permission === "granted"
-        ) {
+        if (canResolve) {
             entry = await this.resolveEditableEntry(
                 selectedPath,
                 context.directoryHandle
@@ -754,9 +754,7 @@ export default class TrackEditingCoordinator {
             entry?.fileHandle &&
             typeof entry.fileHandle.createWritable === "function"
         );
-        const editingAvailable = !mobile && Boolean(selectedPath) &&
-            permission === "granted" && Boolean(context.directoryHandle) &&
-            Boolean(entry?.fileHandle) && writeCapability;
+        const editingAvailable = canResolve && writeCapability;
 
         if (editingAvailable) {
             this.editableEntry = entry;
@@ -765,6 +763,8 @@ export default class TrackEditingCoordinator {
             this.editableEntry = null;
             this.editablePath = null;
         }
+        // Fast Restore can resolve a real file before the Library model exists.
+        this.panel.setSourceWritable?.(!mobile && (writableLibrary || editingAvailable));
         this.panel.setEditingAvailable?.(editingAvailable);
         this.setEditAvailability(editingAvailable);
         return editingAvailable;
