@@ -5,6 +5,7 @@ import BatchSimplificationCoordinator, {
 import BatchSimplificationService from "../../src/js/services/BatchSimplificationService.js";
 import TrackEditingCoordinator from "../../src/js/core/TrackEditingCoordinator.js";
 import BatchSimplificationPanel from "../../src/js/ui/BatchSimplificationPanel.js";
+import TrackToolsPanel from "../../src/js/ui/TrackToolsPanel.js";
 
 const output = document.getElementById("result");
 let assertions = 0;
@@ -65,8 +66,8 @@ async function run() {
         "default tolerance is not 10 meters");
     assert(realPanel.element.querySelectorAll("[data-batch-action]").length === 3,
         "batch panel actions are incomplete");
-    assert(realPanel.element.hidden && !realPanel.disclosure.open,
-        "Track tools are visible without a writable Library");
+    assert(realPanel.element.hidden && realPanel.body.hidden,
+        "batch simplification is visible without a writable Library");
     assert(!supportsBatchSimplification(null),
         "Track tools are available without a Library");
     assert(!supportsBatchSimplification({
@@ -81,26 +82,27 @@ async function run() {
     }), "Track tools are unavailable for a writable DirectoryHandle Library");
     let openRequests = 0;
     const toolsHost = document.createElement("div");
+    const trackTools = new TrackToolsPanel();
     const maintenance = document.createElement("section");
 
-    toolsHost.append(maintenance);
-    realPanel.attach(toolsHost, { before: maintenance });
-    assert(toolsHost.firstElementChild === realPanel.element,
-        "Track tools were not placed before lower maintenance controls");
+    toolsHost.append(trackTools.element, maintenance);
+    realPanel.attach(trackTools.content);
+    assert(trackTools.content.firstElementChild === realPanel.element &&
+        trackTools.element.nextElementSibling === maintenance,
+    "batch simplification was not placed in Track Tools before Maintenance");
     realPanel.on("open", () => { openRequests += 1; });
     realPanel.setAvailable(true);
-    assert(!realPanel.element.hidden && !realPanel.disclosure.open,
-        "writable Track tools are not visible and collapsed by default");
-    realPanel.disclosure.open = true;
+    assert(!realPanel.element.hidden && !trackTools.element.open && realPanel.body.hidden,
+        "batch simplification was not available and collapsed by default");
+    trackTools.element.open = true;
     realPanel.element.querySelector(".batch-simplification-open").click();
     assert(openRequests === 1 && !realPanel.body.hidden,
         "relocated batch simplification action is not wired");
     assert((realPanel.element.textContent.match(/一括簡略化/g) || []).length === 1,
         "batch simplification control is duplicated");
     realPanel.setAvailable(false);
-    assert(realPanel.element.hidden && !realPanel.disclosure.open &&
-        realPanel.body.hidden,
-    "Track tools remained visible for an unavailable Library");
+    assert(realPanel.element.hidden && trackTools.element.open && realPanel.body.hidden,
+        "hiding batch simplification affected the availability of the shared menu");
 
     const rootHandle = { name: "root" };
     const folderA = { name: "A", handle: { name: "A" } };

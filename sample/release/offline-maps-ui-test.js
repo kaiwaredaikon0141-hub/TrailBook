@@ -15,6 +15,7 @@ import { canonicalTileKey } from
 import MapView from "../../src/js/ui/MapView.js";
 import OfflineMapsPanel from "../../src/js/ui/OfflineMapsPanel.js";
 import OfflineTileLayer from "../../src/js/ui/OfflineTileLayer.js";
+import TrackToolsPanel from "../../src/js/ui/TrackToolsPanel.js";
 
 const output = document.getElementById("result");
 let assertions = 0;
@@ -417,6 +418,10 @@ function testResponsiveLayout() {
     const shell = document.querySelector(".sidebar-shell");
     const content = panel.querySelector(".offline-maps-content");
 
+    const trackTools = new TrackToolsPanel();
+    document.getElementById("offline-host").append(trackTools.element);
+    trackTools.content.append(panel);
+    trackTools.element.open = true;
     panel.querySelector("details").open = true;
     const rect = panel.getBoundingClientRect();
     const contentStyle = getComputedStyle(content);

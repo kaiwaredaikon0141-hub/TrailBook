@@ -221,7 +221,7 @@ input[type="range"]{
     font-size:12px;
 }
 
-.sidebar-shell:has(.offline-maps-disclosure[open], .track-export-disclosure[open]){
+.sidebar-shell:has(.track-tools-disclosure[open]){
 
     overflow-y:auto;
 }
@@ -417,7 +417,7 @@ input[type="range"]{
     flex:0 0 auto;
 }
 
-.library-sidebar-footer > .offline-maps-panel{
+.track-tools-content > .offline-maps-panel{
 
     margin-bottom:0;
 
@@ -1472,7 +1472,7 @@ body.is-track-info-resizing{
 
 .track-tools-content{
 
-    padding:2px 0 6px;
+    padding:2px 0 6px 8px;
 }
 
 .track-export-content{
@@ -1574,7 +1574,7 @@ body.is-track-info-resizing{
 .library-change[open] > summary::before,
 .offline-maps-disclosure[open] > summary::before,
 .library-settings-disclosure[open] > .library-settings-summary::before,
-.track-tools-disclosure[open] > .track-tools-summary::before,
+details[open] > .track-tools-summary::before,
 .library-maintenance-disclosure[open] > summary::before,
 .library-diagnostics-disclosure[open] > summary::before{
 
@@ -3426,25 +3426,13 @@ body.is-track-info-resizing{
         overflow-y:visible;
     }
 
-    .sidebar-shell:has(.library-maintenance-disclosure[open]),
-    .sidebar-shell:has(.track-tools-disclosure[open]){
+    .sidebar-shell:has(.library-maintenance-disclosure[open]){
 
         overflow-y:auto;
     }
 
     .sidebar-shell:has(.library-maintenance-disclosure[open]) > .sidebar,
     .sidebar-shell:has(.track-tools-disclosure[open]) > .sidebar{
-
-        flex:0 0 auto;
-
-        min-height:auto;
-
-        overflow-x:clip;
-
-        overflow-y:visible;
-    }
-
-    .sidebar-shell:has(.offline-maps-disclosure[open]) > .sidebar{
 
         flex:0 0 auto;
 
@@ -3727,6 +3715,7 @@ body.is-track-info-resizing{
     .sidebar-fixed-controls select,
     .sidebar-fixed-controls input,
     .offline-package-import,
+    .offline-maps-content :is(button, select, input),
     .track-export-content button,
     .track-export-content select,
     .tree-row,

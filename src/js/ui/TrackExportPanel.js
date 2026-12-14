@@ -2,7 +2,7 @@ export default class TrackExportPanel {
     constructor() {
         this.element = document.createElement("section");
         this.element.innerHTML = `
-            <details class="track-tools-disclosure track-export-disclosure">
+            <details class="track-export-disclosure">
                 <summary class="track-tools-summary">Trackのエクスポート</summary>
                 <div class="track-export-content">
                     <button type="button" data-export="selected" disabled>選択TrackをGPXで保存</button>

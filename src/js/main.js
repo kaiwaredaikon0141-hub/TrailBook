@@ -48,6 +48,7 @@ import LibraryDiagnosticsPanel from "./ui/LibraryDiagnosticsPanel.js";
 import LibraryMaintenancePanel from "./ui/LibraryMaintenancePanel.js";
 import AppUpdateCoordinator from "./core/AppUpdateCoordinator.js";
 import OfflineMapsPanel from "./ui/OfflineMapsPanel.js";
+import TrackToolsPanel from "./ui/TrackToolsPanel.js";
 import TrackBlendModeControl from "./ui/TrackBlendModeControl.js";
 import TrackTimeFilterController from "./core/TrackTimeFilterController.js";
 import TrackCreationCoordinator from "./core/TrackCreationCoordinator.js";
@@ -180,10 +181,12 @@ window.addEventListener("DOMContentLoaded", () => {
         app.libraryAccessPanel.libraryRefreshDiagnostic
     );
     const sidebarFooter = document.createElement("div");
+    const trackTools = new TrackToolsPanel();
 
     sidebarFooter.className = "library-sidebar-footer";
+    trackTools.content.append(offlineMapsPanel.element);
     sidebarFooter.append(
-        offlineMapsPanel.element,
+        trackTools.element,
         libraryMaintenance.element,
         libraryDiagnostics.element
     );
@@ -496,7 +499,7 @@ window.addEventListener("DOMContentLoaded", () => {
                 checked: true, preserveMapView: true, preserveSelection: true });
         }
     });
-    trackCreation.attach(sidebarFooter);
+    trackCreation.attach(trackTools.content);
 
     batchSimplification = new BatchSimplificationCoordinator({
         getEntries: scope => collectBatchEntries(app.treeView, scope),
@@ -509,7 +512,7 @@ window.addEventListener("DOMContentLoaded", () => {
         refreshSavedFile: saved => editedFileRefresh.refreshVerifiedFile(saved),
         setBusy: busy => app.toolbar.setFolderPickerBusy(busy)
     });
-    batchSimplification.attach(sidebarFooter, {
+    batchSimplification.attach(trackTools.content, {
         before: offlineMapsPanel.element
     });
     new TrackExportController({
@@ -520,7 +523,7 @@ window.addEventListener("DOMContentLoaded", () => {
         sourceResolver: trackSourceResolver,
         trackInfo: app.trackDiscoveryCoordinator.trackInfo.view,
         isBlocked: () => editor.isBusy() || batchSimplification.isBusy() || trackCreation.isBusy()
-    }).attach(sidebarFooter, offlineMapsPanel.element);
+    }).attach(trackTools.content, offlineMapsPanel.element);
     app.eventBus.on("library:source-changed", () => {
         batchSimplification.refreshAvailability();
     });

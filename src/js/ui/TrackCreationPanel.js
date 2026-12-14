@@ -5,7 +5,7 @@ export default class TrackCreationPanel {
         this.element.className = "track-creation-panel";
         this.element.hidden = true;
         this.element.innerHTML = `
-            <summary>Trackを新規作成</summary>
+            <summary class="track-tools-summary">Trackを新規作成</summary>
             <p>地図を順にクリックして出発地・経由点・到着地を指定します（自動車向け道路経路）。</p>
             <label>走行日 <input class="creation-date" type="date" required></label>
             <p>GPX名: <output class="creation-filename">走行日を指定してください</output><br>

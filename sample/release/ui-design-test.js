@@ -4,6 +4,9 @@ import Library from "../../src/js/models/Library.js";
 import LibraryMaintenancePanel from "../../src/js/ui/LibraryMaintenancePanel.js";
 import LibraryDiagnosticsPanel from "../../src/js/ui/LibraryDiagnosticsPanel.js";
 import OfflineMapsPanel from "../../src/js/ui/OfflineMapsPanel.js";
+import TrackCreationPanel from "../../src/js/ui/TrackCreationPanel.js";
+import TrackExportPanel from "../../src/js/ui/TrackExportPanel.js";
+import TrackToolsPanel from "../../src/js/ui/TrackToolsPanel.js";
 import { iconMarkup } from "../../src/js/ui/UIIcons.js";
 
 const output = document.getElementById("result");
@@ -41,8 +44,13 @@ async function run() {
     diagnostics.attachSharedSettings(app.librarySettingsPanel);
     diagnostics.attachLibraryRefresh(app.libraryAccessPanel.libraryRefreshDiagnostic);
     diagnostics.attachFastRestore(app.displaySnapshotCoordinator.diagnosticElement);
+    const tools = new TrackToolsPanel();
+    const exportPanel = new TrackExportPanel();
     const offline = new OfflineMapsPanel();
-    footer.append(offline.element, maintenance.element, diagnostics.element);
+    const creation = new TrackCreationPanel();
+    creation.show({ available: true, count: 0 });
+    tools.content.append(exportPanel.element, offline.element, creation.element);
+    footer.append(tools.element, maintenance.element, diagnostics.element);
     shell.append(footer);
     shell.querySelector(".sidebar-fixed-controls").append(
         app.mapView.sidebarDisplayControls
@@ -169,11 +177,32 @@ async function run() {
     cancelConflict.click();
     assert(!sharedSettings.isConflictOpen(), "conflict recovery could not be dismissed");
     const offlineSummary = offline.disclosure.querySelector("summary");
-    assert(offline.element.parentElement === footer &&
-        offline.element.nextElementSibling === maintenance.element &&
-        (shell.querySelector(".sidebar").compareDocumentPosition(offline.element) &
+    const toolsSummary = tools.element.querySelector("summary");
+    const exportDisclosure = exportPanel.element.querySelector("details");
+    const exportSummary = exportDisclosure.querySelector("summary");
+    const creationSummary = creation.element.querySelector("summary");
+    assert(tools.element.parentElement === footer &&
+        tools.element.nextElementSibling === maintenance.element &&
+        (shell.querySelector(".sidebar").compareDocumentPosition(tools.element) &
             Node.DOCUMENT_POSITION_FOLLOWING),
-    "Offline Maps is not a separate lower utility after the Track list");
+    "Track Tools is not a lower utility before Maintenance");
+    assert(!tools.element.open && [exportSummary, offlineSummary, creationSummary]
+        .every(summary => !summary.checkVisibility()),
+    "collapsed Track Tools did not hide its grouped entries");
+    toolsSummary.scrollIntoView({ block: "center" });
+    toolsSummary.click();
+    assert(tools.element.open && exportSummary.checkVisibility() && offlineSummary.checkVisibility() &&
+        creationSummary.checkVisibility() === !mobile,
+    "opening Track Tools did not preserve desktop/mobile action availability");
+    exportSummary.click();
+    assert(exportDisclosure.open && !offline.disclosure.open && !creation.element.open,
+        "opening Export also expanded other Track Tools entries");
+    if (!mobile) {
+        creationSummary.click();
+        assert(creation.element.open && !creation.buttons.get("start").disabled,
+            "desktop Track Creation is inaccessible inside Track Tools");
+        creation.element.open = false;
+    }
     offlineSummary.scrollIntoView({ block: "center" });
     const summaryRect = offlineSummary.getBoundingClientRect();
     assert(document.elementFromPoint(summaryRect.x + summaryRect.width / 2,
@@ -188,10 +217,14 @@ async function run() {
     "opened lower panel cannot be scrolled to the native PMTiles import input");
     assert(!mobile || getComputedStyle(shell.querySelector(".sidebar")).overflowY === "visible",
         "moving Offline Maps introduced a second mobile scroll area");
-    offline.disclosure.open = false;
+    toolsSummary.click();
+    assert(!tools.element.open && offline.disclosure.open && exportDisclosure.open &&
+        !offlineSummary.checkVisibility() && !exportSummary.checkVisibility(),
+    "closing Track Tools did not hide open child panels");
+    offline.disclosure.open = exportDisclosure.open = false;
     shell.scrollTop = 0;
     const summaries = [maintenance.disclosure, diagnostics.disclosure,
-        offline.disclosure];
+        tools.element];
     for (const disclosure of summaries) {
         assert(!disclosure.open, "utility section expanded by redesign");
         disclosure.querySelector("summary").click();

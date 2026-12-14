@@ -6,6 +6,7 @@ import StoredZipWriter, { isExportableGpxPath } from "../../src/js/services/Stor
 import DisplayState from "../../src/js/state/DisplayState.js";
 import SelectionState from "../../src/js/state/SelectionState.js";
 import TrackInfoView from "../../src/js/ui/TrackInfoView.js";
+import TrackToolsPanel from "../../src/js/ui/TrackToolsPanel.js";
 
 const output = document.querySelector("#result");
 let assertions = 0;
@@ -55,15 +56,16 @@ function createHarness({ pickZip = null, read, isBlocked = () => false } = {}) {
         saveDownload: (blob, filename) => saved.push({ blob, filename })
     });
     const host = document.querySelector(".library-sidebar-footer");
-    host.replaceChildren();
+    const trackTools = new TrackToolsPanel();
+    host.replaceChildren(trackTools.element);
     document.querySelector(".sidebar").replaceChildren(trackInfo.element);
-    controller.attach(host);
+    controller.attach(trackTools.content);
     function select(path) {
         selectionState.select(path);
         trackInfo.showEntry({ displayName: path });
         eventBus.emit("selection:changed", { path });
     }
-    return { controller, catalog, trackInfo, displayState, saved, reads, select };
+    return { controller, catalog, trackInfo, trackTools, displayState, saved, reads, select };
 }
 
 async function readStoredZip(blob) {
@@ -97,7 +99,7 @@ async function readStoredZip(blob) {
 
 async function testExports() {
     const fixture = createHarness();
-    const { controller, saved, reads, select, trackInfo } = fixture;
+    const { controller, saved, reads, select, trackInfo, trackTools } = fixture;
     const { panel } = controller;
     assert(reads.length === 0 && saved.length === 0 && trackInfo.exportButton.disabled,
         "attaching export read files or enabled Export with no selection");
@@ -113,6 +115,7 @@ async function testExports() {
     const disclosure = panel.element.querySelector("details");
     assert(!disclosure.open && panel.scope.value === "checked",
         "export footer should start collapsed with the checked scope");
+    trackTools.element.open = true;
     disclosure.querySelector("summary").click();
     assert(disclosure.open, "export footer did not open");
     panel.zipButton.click();
