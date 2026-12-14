@@ -24,8 +24,11 @@ export default class TrackInfoView {
         );
         this.focusButton = this.element.querySelector(".track-info-focus");
         this.editButton = this.element.querySelector(".track-info-edit");
+        this.exportButton = this.element.querySelector(".track-info-export");
+        this.exportStatus = this.element.querySelector(".track-info-export-status");
         this.focusButton.addEventListener("click", () => this.onFocusToggle?.());
         this.editButton.addEventListener("click", () => this.onEdit?.());
+        this.exportButton.addEventListener("click", () => this.onExport?.());
         this.showEmpty();
     }
 
@@ -41,6 +44,20 @@ export default class TrackInfoView {
     setEditPresentation(available) {
 
         this.editButton.disabled = !available;
+    }
+
+    setExportHandler(handler) {
+        this.onExport = handler;
+        this.exportButton.hidden = !handler;
+    }
+
+    setExportEnabled(enabled) {
+        this.exportButton.disabled = !enabled;
+    }
+
+    setExportStatus(message) {
+        this.exportStatus.textContent = message;
+        this.exportStatus.hidden = !message;
     }
 
     setFocusPresentation(available, active) {
@@ -133,6 +150,8 @@ export default class TrackInfoView {
             <button class="track-info-focus" type="button"
                 aria-pressed="false" disabled>選択Trackに集中</button>
             <button class="track-info-edit" type="button" disabled>編集</button>
+            <button class="track-info-export" type="button" disabled hidden>GPXを出力</button>
+            <p class="track-info-export-status" role="status" hidden></p>
             <dl class="track-info-list">
                 <dt>名前</dt><dd data-track-info-field="displayName"></dd>
                 <dt>Folder</dt><dd data-track-info-field="folderPath"></dd>

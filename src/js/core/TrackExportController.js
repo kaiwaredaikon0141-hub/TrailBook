@@ -1,0 +1,228 @@
+import StoredZipWriter, { isExportableGpxPath } from "../services/StoredZipWriter.js";
+import TrackExportPanel from "../ui/TrackExportPanel.js";
+
+const BROWSER_ZIP_LIMIT = 256 * 1024 * 1024;
+
+function download(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.append(link);
+    try {
+        link.click();
+    } finally {
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 30000);
+    }
+}
+
+function localDate() {
+    const date = new Date();
+    return [
+        date.getFullYear(),
+        String(date.getMonth() + 1).padStart(2, "0"),
+        String(date.getDate()).padStart(2, "0")
+    ].join("-");
+}
+
+/** Exports only saved, readable GPXs bound to the active Library catalog. */
+export default class TrackExportController {
+    constructor({
+        eventBus, selectionState, displayState, catalog, sourceResolver, trackInfo,
+        isBlocked = () => false, panel = new TrackExportPanel(),
+        saveDownload = download,
+        pickZip = globalThis.showSaveFilePicker?.bind(globalThis)
+    }) {
+        Object.assign(this, {
+            eventBus, selectionState, displayState, catalog, sourceResolver,
+            trackInfo, isBlocked, panel, saveDownload, pickZip
+        });
+        this.job = null;
+        this.message = "";
+    }
+
+    attach(parent, before = null) {
+        parent.insertBefore(this.panel.element, before);
+        this.panel.bind({
+            selected: () => void this.exportSelected(),
+            zip: scope => void this.exportZip(scope),
+            cancel: () => this.cancel()
+        });
+        this.trackInfo.setExportHandler(() => void this.exportSelected({ fromInfo: true }));
+        this.eventBus.on("selection:changed", () => {
+            this.trackInfo.setExportStatus("");
+            this.#render();
+        });
+        this.#render();
+    }
+
+    exportSelected({ fromInfo = false } = {}) {
+        const path = this.selectionState.getSelectedPath();
+        return this.#run(path ? [path] : [], { fromInfo });
+    }
+
+    exportZip(scope) {
+        if (!["checked", "all"].includes(scope)) return Promise.resolve(false);
+        const identity = this.catalog.libraryIdentity;
+        const paths = scope === "all"
+            ? identity ? this.catalog.paths(identity) : []
+            : this.displayState.getCheckedPaths();
+        const filename = `TrailBook-${localDate()}-${scope}.zip`;
+        return this.#run(paths, { filename });
+    }
+
+    cancel() {
+        if (this.job?.canCancel) this.job.abort.abort();
+    }
+
+    async #run(paths, { filename, fromInfo = false }) {
+        if (this.job) return false;
+        const identity = this.catalog.libraryIdentity;
+        const blocked = this.isBlocked();
+        if (blocked || !identity || !paths.length) {
+            this.#message(blocked ? "Trackの編集中は保存または終了してから出力してください。"
+                : !paths.length && identity ? "出力するTrackがありません。"
+                    : "元のGPXを読み込める状態にしてから出力してください。", fromInfo);
+            return false;
+        }
+        const sources = [];
+        const unavailable = [];
+        for (const path of new Set(paths)) {
+            const resolved = this.sourceResolver.resolve(path);
+            const entry = resolved?.status === "ready" && isExportableGpxPath(resolved.relativePath)
+                ? resolved : null;
+            if (entry) sources.push(entry);
+            else unavailable.push(path);
+        }
+        if (unavailable.length) {
+            const names = unavailable.slice(0, 4).join("、");
+            const more = unavailable.length > 4 ? " ほか" : "";
+            this.#message(`出力できないGPX: ${unavailable.length}件（${names}${more}）。` +
+                "「更新を確認」などで元フォルダへの接続を確認してください。", fromInfo);
+            return false;
+        }
+
+        const generation = this.displayState.getLibraryGeneration();
+        const job = { abort: new AbortController(), total: sources.length,
+            completed: 0, canCancel: Boolean(filename) };
+        this.job = job;
+        const check = () => {
+            job.abort.signal.throwIfAborted();
+            if (this.catalog.libraryIdentity !== identity ||
+                this.displayState.getLibraryGeneration() !== generation) {
+                throw new Error("ライブラリが切り替わったため中止しました。");
+            }
+            if (this.isBlocked()) throw new Error("Trackの編集が始まったため中止しました。");
+        };
+        this.#message("GPXの出力を準備中…", fromInfo);
+        let sink;
+        try {
+            if (!filename) {
+                const entry = sources[0];
+                const file = await this.#read(entry, check);
+                this.saveDownload(file, entry.relativePath.split("/").at(-1));
+            } else {
+                // The picker must be initiated directly in the export click.
+                sink = await this.#openSink(filename, check);
+                check();
+                const zip = new StoredZipWriter({ write: sink.write, check,
+                    maxBytes: sink.maxBytes });
+                for (const entry of sources) {
+                    this.#message(`ZIPを作成中: ${job.completed}/${job.total}件 · ${entry.relativePath}`);
+                    const file = await this.#read(entry, check);
+                    try {
+                        await zip.add(entry.relativePath, file);
+                    } catch (error) {
+                        check();
+                        throw new Error(`${entry.relativePath}: ${error.message}`);
+                    }
+                    job.completed += 1;
+                }
+                this.#message(`ZIPを作成中: ${job.completed}/${job.total}件`);
+                await zip.finish();
+                check();
+                job.canCancel = false;
+                this.#render();
+                await sink.finish();
+            }
+            this.#message(`${sources.length}件のエクスポートを完了しました。`, fromInfo);
+            return true;
+        } catch (error) {
+            try { await sink?.abort(); } catch { /* A failed stream may be closed. */ }
+            this.#message(job.abort.signal.aborted || error?.name === "AbortError"
+                ? "エクスポートを中止しました。"
+                : `エクスポートできませんでした。 ${error?.message || ""}`, fromInfo);
+            return false;
+        } finally {
+            this.job = null;
+            this.#render();
+        }
+    }
+
+    async #read(entry, check) {
+        check();
+        let file;
+        try {
+            file = await entry.actualFileHandle.getFile();
+            if (!file || typeof file.slice !== "function") throw new Error("No File");
+        } catch {
+            throw new Error(`元のGPXを読み取れません: ${entry.relativePath}`);
+        }
+        check();
+        return file;
+    }
+
+    async #openSink(filename, check) {
+        if (this.pickZip) {
+            let handle;
+            try {
+                handle = await this.pickZip({
+                    suggestedName: filename,
+                    excludeAcceptAllOption: true,
+                    types: [{ description: "ZIP", accept: { "application/zip": [".zip"] } }]
+                });
+            } catch (error) {
+                if (!["SecurityError", "NotSupportedError"].includes(error?.name)) throw error;
+            }
+            check();
+            if (handle) {
+                if (!/\.zip$/i.test(handle.name)) {
+                    throw new Error("ZIPファイルを保存先に指定してください。");
+                }
+                const stream = await handle.createWritable();
+                return {
+                    write: bytes => stream.write(bytes),
+                    finish: () => stream.close(),
+                    abort: () => stream.abort()
+                };
+            }
+        }
+        const chunks = [];
+        return {
+            maxBytes: BROWSER_ZIP_LIMIT,
+            write: bytes => { chunks.push(bytes); },
+            finish: () => this.saveDownload(new Blob(chunks, { type: "application/zip" }), filename),
+            abort: () => { chunks.length = 0; }
+        };
+    }
+
+    #message(message, fromInfo = false) {
+        this.message = message;
+        if (fromInfo) this.trackInfo.setExportStatus(message);
+        this.#render();
+    }
+
+    #render() {
+        const canSelect = Boolean(this.selectionState.getSelectedPath());
+        this.trackInfo.setExportEnabled(!this.job && canSelect);
+        this.panel.render({
+            message: this.message,
+            total: this.job?.total ?? 0,
+            completed: this.job?.completed ?? 0,
+            busy: Boolean(this.job),
+            canSelect,
+            canCancel: Boolean(this.job?.canCancel)
+        });
+    }
+}

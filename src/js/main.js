@@ -22,6 +22,7 @@ import OfflineMapPackagesController from
     "./core/OfflineMapPackagesController.js";
 import OfflineMapsController from "./core/OfflineMapsController.js";
 import TrackEditingCoordinator from "./core/TrackEditingCoordinator.js";
+import TrackExportController from "./core/TrackExportController.js";
 import TrackFocusCoordinator from "./core/TrackFocusCoordinator.js";
 import TrackSourceResolver from "./core/TrackSourceResolver.js";
 import OfflineMapsRepository from "./services/OfflineMapsRepository.js";
@@ -511,6 +512,15 @@ window.addEventListener("DOMContentLoaded", () => {
     batchSimplification.attach(sidebarFooter, {
         before: offlineMapsPanel.element
     });
+    new TrackExportController({
+        eventBus: app.eventBus,
+        selectionState: app.selectionState,
+        displayState: app.displayState,
+        catalog: app.libraryTrackCatalogCoordinator.catalog,
+        sourceResolver: trackSourceResolver,
+        trackInfo: app.trackDiscoveryCoordinator.trackInfo.view,
+        isBlocked: () => editor.isBusy() || batchSimplification.isBusy() || trackCreation.isBusy()
+    }).attach(sidebarFooter, offlineMapsPanel.element);
     app.eventBus.on("library:source-changed", () => {
         batchSimplification.refreshAvailability();
     });

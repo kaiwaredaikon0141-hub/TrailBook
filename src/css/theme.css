@@ -221,7 +221,7 @@ input[type="range"]{
     font-size:12px;
 }
 
-.sidebar-shell:has(.offline-maps-disclosure[open]){
+.sidebar-shell:has(.offline-maps-disclosure[open], .track-export-disclosure[open]){
 
     overflow-y:auto;
 }
@@ -1475,6 +1475,34 @@ body.is-track-info-resizing{
     padding:2px 0 6px;
 }
 
+.track-export-content{
+    display:grid;
+    gap:6px;
+    padding:2px 8px 8px;
+    font-size:12px;
+    overflow-wrap:anywhere;
+}
+
+.track-export-content label{
+    display:grid;
+    gap:4px;
+    min-width:0;
+}
+
+.track-export-content :is(select, progress){
+    box-sizing:border-box;
+    width:100%;
+    min-width:0;
+}
+
+.track-export-content :is(button, select){
+    min-height:32px;
+}
+
+.track-export-content p{
+    margin:0;
+}
+
 .track-tools-disclosure,
 .library-maintenance-disclosure,
 .library-diagnostics-disclosure{
@@ -1857,7 +1885,8 @@ body.is-track-info-resizing{
     background:#fff;
 }
 
-.track-info-edit{
+.track-info-edit,
+.track-info-export{
 
     min-height:32px;
 
@@ -1950,9 +1979,14 @@ body.is-track-info-resizing{
     display:none;
 }
 
-.track-info:not(.has-track-info) .track-info-edit{
+.track-info:not(.has-track-info) :is(.track-info-edit, .track-info-export, .track-info-export-status){
 
     display:none;
+}
+
+.track-info-export-status{
+    margin:0 0 6px;
+    overflow-wrap:anywhere;
 }
 
 .track-time-range{
@@ -3693,6 +3727,8 @@ body.is-track-info-resizing{
     .sidebar-fixed-controls select,
     .sidebar-fixed-controls input,
     .offline-package-import,
+    .track-export-content button,
+    .track-export-content select,
     .tree-row,
     .date-tree-row,
     .search-result-row,
