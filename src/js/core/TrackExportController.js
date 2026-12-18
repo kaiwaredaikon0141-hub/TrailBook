@@ -35,13 +35,13 @@ function localDate() {
 export default class TrackExportController {
     constructor({
         eventBus, selectionState, displayState, catalog, sourceResolver, trackInfo,
-        isBlocked = () => false, panel = new TrackExportPanel(),
+        resolveTrackColor = () => null, isBlocked = () => false, panel = new TrackExportPanel(),
         saveDownload = download,
         pickFile = globalThis.showSaveFilePicker?.bind(globalThis)
     }) {
         Object.assign(this, {
             eventBus, selectionState, displayState, catalog, sourceResolver,
-            trackInfo, isBlocked, panel, saveDownload, pickFile
+            trackInfo, resolveTrackColor, isBlocked, panel, saveDownload, pickFile
         });
         this.job = null;
         this.message = "";
@@ -141,16 +141,20 @@ export default class TrackExportController {
                 const file = await this.#read(entry, check);
                 this.saveDownload(file, entry.relativePath.split("/").at(-1));
             } else {
+                const colors = format === FORMATS.gdb
+                    ? sources.map(entry => this.resolveTrackColor(entry.relativePath))
+                    : null;
                 // The picker must be initiated directly in the export click.
                 sink = await this.#openSink(filename, format, check);
                 check();
                 const writer = new format.Writer({ write: sink.write, check,
                     maxBytes: sink.maxBytes });
-                for (const entry of sources) {
+                for (const [index, entry] of sources.entries()) {
                     this.#message(`${format.label}を作成中: ${job.completed}/${job.total}件 · ${entry.relativePath}`);
                     const file = await this.#read(entry, check);
                     try {
-                        await writer.add(entry.relativePath, file);
+                        if (colors) await writer.add(entry.relativePath, file, colors[index]);
+                        else await writer.add(entry.relativePath, file);
                     } catch (error) {
                         check();
                         throw new Error(`${entry.relativePath}: ${error.message}`);

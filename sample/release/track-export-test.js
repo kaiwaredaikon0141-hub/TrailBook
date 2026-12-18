@@ -4,6 +4,7 @@ import TrackExportController from "../../src/js/core/TrackExportController.js";
 import TrackSourceResolver from "../../src/js/core/TrackSourceResolver.js";
 import StoredZipWriter, { isExportableGpxPath } from "../../src/js/services/StoredZipWriter.js";
 import DisplayState from "../../src/js/state/DisplayState.js";
+import FolderColorState from "../../src/js/state/FolderColorState.js";
 import SelectionState from "../../src/js/state/SelectionState.js";
 import TrackInfoView from "../../src/js/ui/TrackInfoView.js";
 import TrackToolsPanel from "../../src/js/ui/TrackToolsPanel.js";
@@ -29,7 +30,8 @@ const text = [
     "<gpx><trk><name>unchecked</name></trk></gpx>"
 ];
 
-function createHarness({ pickFile = null, read, isBlocked = () => false, sourcePaths = paths } = {}) {
+function createHarness({ pickFile = null, read, isBlocked = () => false, sourcePaths = paths,
+    resolveTrackColor } = {}) {
     const eventBus = new EventBus();
     const selectionState = new SelectionState();
     const displayState = new DisplayState();
@@ -51,7 +53,7 @@ function createHarness({ pickFile = null, read, isBlocked = () => false, sourceP
         displayState.setChecked(entry.relativePath, index !== 2);
     }
     const controller = new TrackExportController({
-        eventBus, selectionState, displayState, catalog, trackInfo, isBlocked, pickFile,
+        eventBus, selectionState, displayState, catalog, trackInfo, isBlocked, pickFile, resolveTrackColor,
         sourceResolver: new TrackSourceResolver({ catalog, getLibraryIdentity: () => identity }),
         saveDownload: (blob, filename) => saved.push({ blob, filename })
     });
@@ -179,6 +181,7 @@ async function inspectGdb(blob) {
         const track = {
             name: textAt(pos + 4, h - pos - 5),
             path: folders.get(u32(h + 26)),
+            rgb: bytes.slice(h + 14, h + 17),
             points: []
         };
         const pointCount = u32(h + 8);
@@ -231,6 +234,8 @@ async function testGdbExport() {
     "GDB Track folder references broke the hierarchy");
     assert(tracks.map(track => track.points.length).join() === "3,1,1",
         "GDB point counts dropped or joined segments");
+    assert(tracks.every(track => track.rgb.join() === "0,64,128"),
+        "GDB caller without color no longer gets the original default blue");
     assert(tracks[0].points.every((item, index) =>
         item[0] === 35 + index && item[1] === 135 + index &&
         item[2] === [123.25, 0, -1.5][index] && item[3] === Date.parse(time) / 1000
@@ -280,6 +285,40 @@ async function testGdbExport() {
     assert(await h.controller.exportZip("selected") &&
         (await readStoredZip(h.saved[5].blob))[0].data === sources[2],
     "GDB fallbacks altered the GPX content carried by ZIP");
+}
+
+async function testGdbTrackColors() {
+    const sourcePaths = ["赤/子フォルダ/同名.gpx", "青/同名.gpx", "自動.gpx"];
+    const folderColors = new FolderColorState({ autoPalette: ["#12A47C"] });
+    folderColors.setActiveLibrary(identity, ["赤", "赤/子フォルダ", "青"], {
+        "赤": "#ff0000", "青": "#0000FF"
+    });
+    const point = (n, m) => trackPoint(34.72 + n * 0.01, 135.48 + m * 0.01, "2026-12-18T01:00:00Z", 40);
+    const sources = [gpx("赤", [point(0, 0), point(0, 1)], [point(1, 0), point(1, 1)]),
+        gpx("青", [point(2, 0), point(2, 1)]), gpx("自動", [point(3, 0), point(3, 1)])];
+    const colorPaths = [];
+    const h = createHarness({ sourcePaths,
+        resolveTrackColor(path) {
+            colorPaths.push(path);
+            return folderColors.resolveTrackColor(path);
+        },
+        read: (file, index) => new File([sources[index]], file.name)
+    });
+    h.select(sourcePaths[1]);
+    assert(await h.controller.exportGdb("all"), "GDB export failed with Folder colors");
+    const tracks = await inspectGdb(h.saved[0].blob);
+    assert(tracks.map(track => track.name).join() === "赤,赤(1),青,自動" &&
+        tracks.map(track => track.rgb.join()).join("|") === "255,0,0|255,0,0|0,0,255|18,164,124",
+    "GDB did not preserve inherited, explicit and automatic RGB for all segments and unchecked Tracks");
+    assert(colorPaths.join("|") === sourcePaths.join("|"),
+        "GDB color resolution did not use canonical paths or repeated lookups for individual segments");
+    assert(await h.controller.exportZip("all") && await h.controller.exportSelected(),
+        "GDB color support broke ZIP or single GPX export");
+    assert(colorPaths.length === sourcePaths.length &&
+        (await readStoredZip(h.saved[1].blob)).every((entry, index) => entry.data === sources[index]) &&
+        await h.saved[2].blob.text() === sources[1], "GPX or ZIP read or embedded GDB-only colors");
+    // A synthetic archive with distinct short tracks for native color verification.
+    window.gdbColorProof = h.saved[0].blob;
 }
 
 async function testGdbNameFallback() {
@@ -400,6 +439,7 @@ async function testZipLimits() {
 try {
     await testExports();
     await testGdbExport();
+    await testGdbTrackColors();
     await testGdbNameFallback();
     await testGuardsAndStreaming();
     await testZipLimits();

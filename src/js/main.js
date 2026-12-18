@@ -522,6 +522,7 @@ window.addEventListener("DOMContentLoaded", () => {
         catalog: app.libraryTrackCatalogCoordinator.catalog,
         sourceResolver: trackSourceResolver,
         trackInfo: app.trackDiscoveryCoordinator.trackInfo.view,
+        resolveTrackColor: path => app.getColor(path),
         isBlocked: () => editor.isBusy() || batchSimplification.isBusy() || trackCreation.isBusy()
     }).attach(trackTools.content, offlineMapsPanel.element);
     app.eventBus.on("library:source-changed", () => {

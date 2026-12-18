@@ -5,6 +5,7 @@ const MAX_BYTES = 256 * 1024 * 1024;
 const MAX_SOURCE_BYTES = 32 * 1024 * 1024;
 const MAX_NAME_BYTES = 254;
 const WGS84_CODE = 901001;
+const DEFAULT_TRACK_RGB = [0, 0x40, 0x80];
 const CLOCK_OFFSET = 9 * 60 * 60;
 const MAX_TIMESTAMP = 0xffffffff;
 const DEFAULT_TIMESTAMP = Date.parse("2000-01-01T00:00:00+09:00") / 1000;
@@ -164,7 +165,13 @@ function trackByteLength(pointCount, nameLength) {
     return length;
 }
 
-function trackRecord(name, folderId, points, size, fallback, check) {
+function trackRgb(color) {
+    return typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color)
+        ? [1, 3, 5].map(index => Number.parseInt(color.slice(index, index + 2), 16))
+        : DEFAULT_TRACK_RGB;
+}
+
+function trackRecord(name, folderId, points, size, fallback, rgb, check) {
     const { times, substitutedTimeCount } = fillPointTimes(points, fallback, check);
     const record = new BinaryRecord(size);
     record.u32(name.length + 5);
@@ -173,7 +180,8 @@ function trackRecord(name, folderId, points, size, fallback, check) {
     record.u32(WGS84_CODE);
     record.u32(1); // visible
     record.u32(points.length);
-    record.block([0, 1, 0, 0x40, 0x80, 0]);
+    // Only change the Track-level RGB bytes; leave the other native fields intact.
+    record.block([0, 1, ...rgb, 0]);
     record.u32(2);
     record.u32(1);
     record.u32(folderId);
@@ -223,7 +231,7 @@ export default class KashmirGdbWriter {
         this.bytes = FILE_HEADER.length + 48;
     }
 
-    async add(path, file) {
+    async add(path, file, color) {
         if (file.size > MAX_SOURCE_BYTES) {
             throw new Error("このGPXはGDB変換の上限を超えます。個別GPXの出力を使用してください。");
         }
@@ -244,6 +252,7 @@ export default class KashmirGdbWriter {
         const parts = path.split("/");
         const basename = parts.pop().replace(/\.gpx$/i, "");
         const fallback = fallbackTime(basename);
+        const rgb = trackRgb(color);
         const folder = this.#ensureFolder(parts);
         for (const track of tracks) {
             const segments = children(track, "trkseg");
@@ -256,7 +265,7 @@ export default class KashmirGdbWriter {
                 const { bytes: nameBytes, adapted } = encodeName(name, index ? `(${index})` : "");
                 const size = trackByteLength(points.length, nameBytes.length);
                 this.#reserve(size);
-                const record = trackRecord(nameBytes, folder, points, size, fallback, this.check);
+                const record = trackRecord(nameBytes, folder, points, size, fallback, rgb, this.check);
                 this.tracks.push(record.bytes);
                 this.missingElevationCount += record.missingElevationCount;
                 this.substitutedTimeCount += record.substitutedTimeCount;
