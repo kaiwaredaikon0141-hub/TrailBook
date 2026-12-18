@@ -134,6 +134,7 @@ export default class TrackExportController {
         };
         this.#message("GPXの出力を準備中…", fromInfo);
         let sink;
+        let result;
         try {
             if (!filename) {
                 const entry = sources[0];
@@ -157,13 +158,16 @@ export default class TrackExportController {
                     job.completed += 1;
                 }
                 this.#message(`${format.label}を作成中: ${job.completed}/${job.total}件`);
-                await writer.finish();
+                result = await writer.finish();
                 check();
                 job.canCancel = false;
                 this.#render();
                 await sink.finish();
             }
-            this.#message(`${sources.length}件のエクスポートを完了しました。`, fromInfo);
+            const note = result?.missingElevationCount
+                ? ` 標高未記録の${result.missingElevationCount}点は仮の0 mで出力しました。`
+                : "";
+            this.#message(`${sources.length}件のエクスポートを完了しました。${note}`, fromInfo);
             return true;
         } catch (error) {
             try { await sink?.abort(); } catch { /* A failed stream may be closed. */ }

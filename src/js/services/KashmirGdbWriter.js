@@ -76,8 +76,11 @@ function pointValues(point) {
     const value = tag => [...point.children].find(node => node.localName === tag)?.textContent.trim();
     const elevation = value("ele");
     const time = value("time");
-    if (!elevation || !Number.isFinite(Number(elevation)) || !time) {
-        throw new Error("時刻または標高が未記録の点があります。個別GPXの出力を使用してください。");
+    if (!time) {
+        throw new Error("時刻が未記録の点があります。個別GPXの出力を使用してください。");
+    }
+    if (elevation && !Number.isFinite(Number(elevation))) {
+        throw new Error("標高が不正な点があります。個別GPXの出力を使用してください。");
     }
     const iso = /^(\d{4})-(\d\d)-(\d\d)T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.exec(time);
     const seconds = iso ? Math.floor(Date.parse(time) / 1000) : NaN;
@@ -86,7 +89,7 @@ function pointValues(point) {
         calendarDay.getUTCMonth() !== Number(iso[2]) - 1 || calendarDay.getUTCDate() !== Number(iso[3])) {
         throw new Error("GDBに保存できない時刻の点があります。個別GPXの出力を使用してください。");
     }
-    return [...coordinates(point), Number(elevation), seconds];
+    return [...coordinates(point), elevation ? Number(elevation) : null, seconds];
 }
 
 function folderRecord(id, parentId, name) {
@@ -123,6 +126,7 @@ function trackRecord(name, folderId, points, size, check) {
     record.u32(1);
     record.u32(folderId);
     const encoder = new TextEncoder();
+    let missingElevationCount = 0;
     points.forEach((point, index) => {
         if (index % 256 === 0) check();
         const [lat, lon, elevation, seconds] = pointValues(point);
@@ -131,7 +135,9 @@ function trackRecord(name, folderId, points, size, check) {
         record.block(label);
         record.double(lat);
         record.double(lon);
-        record.double(elevation);
+        // Native GDB stores a numeric altitude; explicitly use 0 m only when absent.
+        if (elevation === null) missingElevationCount += 1;
+        record.double(elevation ?? 0);
         record.double(NO_AUXILIARY_VALUE);
         record.double(NO_AUXILIARY_VALUE);
         // Reproduce both clocks in the native record, using its Japan convention.
@@ -142,7 +148,7 @@ function trackRecord(name, folderId, points, size, check) {
         record.block([0x40, 0x80]);
         record.zero(19);
     });
-    return record.finish();
+    return { bytes: record.finish(), missingElevationCount };
 }
 
 /** Tracks-only KASHMIRGD2 export derived from native files and native readback. */
@@ -155,6 +161,7 @@ export default class KashmirGdbWriter {
         this.loader = new GPXLoader();
         this.folders = new Map();
         this.tracks = [];
+        this.missingElevationCount = 0;
         this.bytes = FILE_HEADER.length + 48;
     }
 
@@ -190,7 +197,9 @@ export default class KashmirGdbWriter {
                 const nameBytes = encodeName(index ? `${name}(${index})` : name);
                 const size = trackByteLength(points.length, nameBytes.length);
                 this.#reserve(size);
-                this.tracks.push(trackRecord(nameBytes, folder, points, size, this.check));
+                const record = trackRecord(nameBytes, folder, points, size, this.check);
+                this.tracks.push(record.bytes);
+                this.missingElevationCount += record.missingElevationCount;
             }
         }
     }
@@ -214,6 +223,7 @@ export default class KashmirGdbWriter {
             this.check();
             await this.write(record);
         }
+        return { missingElevationCount: this.missingElevationCount };
     }
 
     #ensureFolder(parts) {

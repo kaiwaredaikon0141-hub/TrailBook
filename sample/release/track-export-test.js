@@ -240,7 +240,7 @@ async function testGdbExport() {
         "GDB full-library export left out an unchecked Track");
     for (const invalid of [
         gpx("未記録", [point(0, 12, null)]),
-        gpx("未記録", [point(0, null)]),
+        gpx("標高不正", [point(0, "invalid")]),
         gpx("未記録", [point(0, 12, "2026-02-30T01:00:00Z")])
     ]) {
         sources[1] = invalid;
@@ -263,6 +263,20 @@ async function testGdbExport() {
     assert(selected?.filename.endsWith("-selected.gdb") &&
         (await inspectGdb(selected.blob)).map(track => track.name).join() === "ライブラリ全件",
     "GDB selected scope included other Tracks or omitted an unchecked selected Track");
+
+    sources[2] = gpx("標高未記録の確認", [
+        point(0, null), point(1, 0), point(2, 12.75), point(3, "")
+    ]);
+    assert(await h.controller.exportGdb("selected"), "missing elevations blocked GDB export");
+    const [filledTrack] = await inspectGdb(h.saved[4].blob);
+    assert(filledTrack.points.map(values => values[2]).join() === "0,0,12.75,0",
+        "unrecorded elevation was not written as zero, or measured values were replaced");
+    assert(h.controller.panel.status.textContent.includes("標高未記録の2点") &&
+        h.controller.panel.status.textContent.includes("仮の0 m"),
+    "GDB did not disclose which count was substituted, or counted a valid 0 m");
+    assert(await h.controller.exportZip("selected") &&
+        (await readStoredZip(h.saved[5].blob))[0].data === sources[2],
+    "GDB elevation fallback altered the GPX content carried by ZIP");
 }
 
 async function testGuardsAndStreaming() {

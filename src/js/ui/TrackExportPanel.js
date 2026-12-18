@@ -16,7 +16,7 @@ export default class TrackExportPanel {
                     <button type="button" data-export="zip">個別GPXをZIPで保存</button>
                     <button type="button" data-export="gdb"
                         aria-describedby="track-export-gdb-note">スーパー地形用GDBを保存</button>
-                    <p id="track-export-gdb-note">GDBはTrackのみ。各点に時刻と標高が必要です。</p>
+                    <p id="track-export-gdb-note">GDBはTrackのみ。時刻は必須です。標高未記録の点は仮の0 mで出力します。</p>
                     <button type="button" data-export="cancel" hidden>中止</button>
                     <progress aria-label="エクスポートの進み具合" hidden></progress>
                     <p role="status"></p>
