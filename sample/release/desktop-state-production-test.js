@@ -75,11 +75,17 @@ async function createSession({ actual = false } = {}) {
     const sessionResult = document.getElementById("session-result");
     const app = new App();
     const appliedMapViews = [];
+    const resolver = new TrackSourceResolver({
+        catalog: app.libraryTrackCatalogCoordinator.catalog,
+        getLibraryIdentity: () => app.gpxGeometryLoader.namespace
+    });
 
     app.getColor = () => "#8f8300";
     app.librarySettingsCoordinator.load = async () => ({ source: "none" });
     app.librarySettingsCoordinator.applyLoad = () => true;
     app.initialize();
+    app.gpxGeometryLoader.setSourceResolver(resolver);
+    app.trackDiscoveryCoordinator.setSourceResolver(resolver);
     const setViewState = app.mapView.setViewState.bind(app.mapView);
 
     app.mapView.setViewState = (state, options) => {
@@ -109,13 +115,6 @@ async function createSession({ actual = false } = {}) {
 
     if (actual) {
         const fixture = createLibraryFixture();
-        const resolver = new TrackSourceResolver({
-            catalog: app.libraryTrackCatalogCoordinator.catalog,
-            getLibraryIdentity: () => app.gpxGeometryLoader.namespace
-        });
-
-        app.gpxGeometryLoader.setSourceResolver(resolver);
-        app.trackDiscoveryCoordinator.setSourceResolver(resolver);
         await app.handleLibraryLoaded(fixture.library, {
             generation: 1,
             isCurrent: () => true,
@@ -331,6 +330,45 @@ async function runParent() {
         `C checkbox state did not reach reconstructed DOM: ${state.checked}`);
     assert(sameMap(state.map, positions[2]),
         `C map state not restored: ${JSON.stringify(state.map)}`);
+    frame.remove();
+
+    frame = await openSession(false);
+    session = frame.contentWindow.productionSession;
+    const { app } = session;
+    const discovery = app.trackDiscoveryCoordinator;
+    discovery.setMode("date");
+    const dateToggle = mode => discovery.displayActions.querySelector(
+        `[data-display-all="${mode}"]`
+    ).click();
+    assert(app.librarySnapshotService.isProvisional() && !app.currentLibrary &&
+        !app.displayState.getCachedResult("b.gpx"),
+    "test did not start with an unchecked Track and only persistent geometry");
+    dateToggle("off");
+    dateToggle("on");
+    await app.displayQueue.whenIdle();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert(app.displayState.getCheckedPaths().length === TRACKS.length &&
+        TRACKS.every(path => app.mapView.hasDisplay(path)),
+    `Date all-on silently lost cached GPXs: ${JSON.stringify(session.snapshot())}`);
+    dateToggle("off");
+    assert(app.displayState.getCheckedPaths().length === 0 &&
+        TRACKS.every(path => !app.mapView.hasDisplay(path)),
+    "Date all-off did not clear the newly restored displays");
+    dateToggle("on");
+    await app.displayQueue.whenIdle();
+    discovery.dateTree.setSelectedPath("b.gpx", { reveal: true });
+    const checkbox = discovery.dateTree.renderedTrackRows.get("b.gpx")
+        ?.querySelector(".date-tree-checkbox");
+    assert(checkbox?.checked && sameMap(app.mapView.getViewState(), positions[2]),
+        "Date all-on did not refresh checkboxes or moved the map");
+    checkbox.click();
+    await Promise.resolve();
+    assert(!checkbox.checked && !app.mapView.hasDisplay("b.gpx"),
+        "Date checkbox did not turn a cached Track off after all-on");
+    checkbox.click();
+    await app.displayQueue.whenIdle();
+    assert(checkbox.checked && app.mapView.hasDisplay("b.gpx"),
+        "Date checkbox did not turn a cached Track back on");
     frame.remove();
 }
 

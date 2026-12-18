@@ -22,7 +22,7 @@ import TrackDiscoveryCoordinator from "./TrackDiscoveryCoordinator.js";
 import LibraryTrackCatalogCoordinator from "./LibraryTrackCatalogCoordinator.js";
 import TrackColorMapProjection from "./TrackColorMapProjection.js";
 import { applyFolderDisplayBatch } from "./FolderDisplayBatch.js";
-import { settleUnavailableTrackDisplay } from "./TrackDisplaySourceBoundary.js";
+import { loadTrackDisplayGeometry, settleUnavailableTrackDisplay } from "./TrackDisplaySourceBoundary.js";
 import DisplayState from "../state/DisplayState.js";
 import SelectionState from "../state/SelectionState.js";
 import FolderColorState from "../state/FolderColorState.js";
@@ -610,7 +610,7 @@ export default class App {
             fileHandle,
             generation,
             requestId,
-            run: () => this.gpxGeometryLoader.load(path),
+            run: () => loadTrackDisplayGeometry(this, path),
             onSuccess: result => this.handleDisplayParsed(
                 path,
                 result,

@@ -10,15 +10,28 @@ export function queueUnavailableFolderRollback(app, path) {
     let pending = pendingUnavailableRollbacks.get(app);
 
     if (!pending) {
-        pending = { paths: new Set(), timerId: null };
+        pending = { requests: new Map(), timerId: null };
         pendingUnavailableRollbacks.set(app, pending);
     }
-    pending.paths.add(path);
+    const display = app.displayState.getDisplay(path);
+    if (!display) return;
+    pending.requests.set(path, {
+        display,
+        fileHandle: display.fileHandle,
+        requestId: display.requestId,
+        generation: app.displayState.getLibraryGeneration()
+    });
     if (pending.timerId !== null) return;
     pending.timerId = globalThis.setTimeout(() => {
-        const paths = [...pending.paths];
+        const paths = [...pending.requests].flatMap(([candidate, request]) => {
+            const current = app.displayState.getDisplay(candidate);
+            return current === request.display && current.fileHandle === request.fileHandle &&
+                current.state === "loading" && app.displayState.isCurrentRequest(
+                    candidate, request.requestId, request.generation
+                ) ? [candidate] : [];
+        });
 
-        pending.paths.clear();
+        pending.requests.clear();
         pending.timerId = null;
         const batch = app.displayState.prepareDisplayBatch(paths, false);
 
@@ -26,6 +39,9 @@ export function queueUnavailableFolderRollback(app, path) {
         app.treeView.setDisplayBatch(batch.paths.map(candidate =>
             app.displayState.getDisplay(candidate)));
         app.updateDisplayStatus();
+        if (app.displayState.libraryRootHandle?.provisional === true) {
+            app.statusBar?.showDisplayNeedsLibrary?.();
+        }
     }, 0);
 }
 

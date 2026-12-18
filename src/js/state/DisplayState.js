@@ -414,13 +414,13 @@ export default class DisplayState {
 
     clearDisplays() {
 
+        // Keep request IDs monotonic until the Library generation changes.
         this.displays.forEach(display => {
             display.checked = false;
             display.state = IDLE;
             display.error = null;
         });
 
-        this.requestIds.clear();
         this.#notify(null);
     }
 

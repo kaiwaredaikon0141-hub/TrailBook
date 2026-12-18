@@ -148,4 +148,9 @@ export default class StatusBar {
 
         this.message.textContent = `GPXを表示できません: ${fileName}`;
     }
+
+    showDisplayNeedsLibrary() {
+
+        this.message.textContent = "元フォルダ未接続：「更新を確認」";
+    }
 }

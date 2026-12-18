@@ -1,7 +1,9 @@
 import EventBus from "../../src/js/core/EventBus.js";
 import App from "../../src/js/core/App.js";
 import { applyFolderDisplayBatch } from "../../src/js/core/FolderDisplayBatch.js";
-import { settleUnavailableTrackDisplay } from "../../src/js/core/TrackDisplaySourceBoundary.js";
+import {
+    loadTrackDisplayGeometry, settleUnavailableTrackDisplay
+} from "../../src/js/core/TrackDisplaySourceBoundary.js";
 import TrackDiscoveryCoordinator from "../../src/js/core/TrackDiscoveryCoordinator.js";
 import TrackDiscoveryEntry, {
     DATE_SOURCES
@@ -481,6 +483,77 @@ async function testProvisionalFolderBatchRollback() {
 
         return !display.checked && display.state === "idle" && !display.error;
     }), "provisional-only Folder rollback created an error state");
+
+    const [path] = paths;
+    const unavailable = { status: "unavailable", relativePath: path, reason: "provisional-only" };
+    const queueRollback = () => settleUnavailableTrackDisplay(app, path, unavailable, {
+        rollbackRequested: true, batchRequested: true
+    });
+    displayState.prepareDisplayBatch([path], true);
+    queueRollback();
+    displayState.prepareDisplayBatch([path], false);
+    displayState.prepareDisplayBatch([path], true);
+    await flush();
+    assert(displayState.getDisplay(path).checked,
+        "a delayed rollback overwrote a newer off/on request");
+
+    queueRollback();
+    displayState.setLibrary({ name: "Different Library" });
+    displayState.registerFile(path, { name: path }, "#123456");
+    displayState.prepareDisplayBatch([path], true);
+    await flush();
+    assert(displayState.getDisplay(path).checked,
+        "a delayed rollback affected the same path in a different Library");
+
+    queueRollback();
+    const priorId = displayState.getDisplay(path).requestId;
+    displayState.clearDisplays();
+    displayState.prepareDisplayBatch([path], true);
+    await flush();
+    assert(displayState.getDisplay(path).checked && displayState.getDisplay(path).requestId > priorId,
+        "clear followed by on recycled a request ID or lost the newer request");
+}
+
+async function testProvisionalDisplayCacheScope() {
+    const path = "saved.gpx";
+    const displayState = new DisplayState();
+    const availableResult = { tracks: ["verified cache"] };
+    const actualResult = { tracks: ["actual"] };
+    const missingResult = { status: "unavailable", relativePath: path, reason: "missing" };
+    let namespace = "local:current";
+    let resolved = missingResult;
+    let resultFromCache = availableResult;
+    const lookups = [];
+    displayState.setLibrary({ provisional: true });
+    const app = {
+        displayState,
+        gpxGeometryLoader: {
+            async load() { return resolved; },
+            repository: { async getDisplaySnapshot(...args) {
+                lookups.push(args);
+                return resultFromCache ? { result: resultFromCache } : null;
+            } }
+        },
+        librarySnapshotService: {
+            hasProvisionalPath: candidate => !!namespace && candidate === path,
+            getRefreshContext: () => ({ libraryIdentity: namespace })
+        }
+    };
+    assert(await loadTrackDisplayGeometry(app, path) === availableResult &&
+        lookups.length === 1 && lookups[0].join("/") === `local:current/${path}`,
+    "provisional rendering looked outside the active Library cache key");
+    assert(await loadTrackDisplayGeometry(app, "different.gpx") === missingResult &&
+        lookups.length === 1, "a path absent from Fast Restore read cached geometry");
+    resolved = actualResult;
+    assert(await loadTrackDisplayGeometry(app, path) === actualResult &&
+        lookups.length === 1, "cached geometry took priority over an actual GPX");
+    resolved = missingResult;
+    resultFromCache = null;
+    assert(await loadTrackDisplayGeometry(app, path) === missingResult &&
+        lookups.length === 2, "a cache miss pretended to load an unavailable GPX");
+    namespace = null;
+    assert(await loadTrackDisplayGeometry(app, path) === missingResult &&
+        lookups.length === 2, "a confirmed Library read unverified cached geometry");
 }
 
 async function testCoordinator() {
@@ -925,6 +998,7 @@ try {
     testFolderDisplayBatchScale();
     testTreeDisplayBatchScale();
     await testProvisionalFolderBatchRollback();
+    await testProvisionalDisplayCacheScope();
     await testCoordinator();
     await testFolderOrderingMetadataFlow();
     await testOldCachedMetadataSelfHeals();
