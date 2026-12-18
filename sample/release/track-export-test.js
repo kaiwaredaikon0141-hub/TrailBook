@@ -29,7 +29,7 @@ const text = [
     "<gpx><trk><name>unchecked</name></trk></gpx>"
 ];
 
-function createHarness({ pickFile = null, read, isBlocked = () => false } = {}) {
+function createHarness({ pickFile = null, read, isBlocked = () => false, sourcePaths = paths } = {}) {
     const eventBus = new EventBus();
     const selectionState = new SelectionState();
     const displayState = new DisplayState();
@@ -37,8 +37,8 @@ function createHarness({ pickFile = null, read, isBlocked = () => false } = {}) 
     const trackInfo = new TrackInfoView();
     const saved = [];
     const reads = [];
-    const files = paths.map((path, index) => new File([text[index]], path.split("/").at(-1)));
-    const entries = paths.map((path, index) => ({
+    const files = sourcePaths.map((path, index) => new File([text[index]], path.split("/").at(-1)));
+    const entries = sourcePaths.map((path, index) => ({
         relativePath: path,
         fileHandle: { kind: "file", async getFile() {
             reads.push(path);
@@ -243,10 +243,6 @@ async function testGdbExport() {
         h.controller.panel.status.textContent.includes(paths[1]) &&
         h.controller.panel.status.textContent.includes("位置が不正"),
     "GDB extrapolated invalid coordinates or silently published an incomplete file");
-    sources[1] = gpx("非対応文字🐱", [point(0)]);
-    assert(!await h.controller.exportGdb("checked") && h.saved.length === 2 &&
-        h.controller.panel.status.textContent.includes("保存できない文字"),
-    "GDB silently altered an unsupported character");
     assert(await h.controller.exportZip("checked") && h.saved[2].filename.endsWith("-checked.zip"),
         "GDB restrictions broke the original GPX/ZIP output");
     h.select(paths[2]);
@@ -284,6 +280,38 @@ async function testGdbExport() {
     assert(await h.controller.exportZip("selected") &&
         (await readStoredZip(h.saved[5].blob))[0].data === sources[2],
     "GDB fallbacks altered the GPX content carried by ZIP");
+}
+
+async function testGdbNameFallback() {
+    const longFolder = "峠".repeat(150);
+    const longTrack = "道".repeat(120) + "🚲" + "道".repeat(20);
+    const sourcePaths = [
+        "ロードスター🐱/2023_08_19-01.gpx",
+        "ロードスター🐱/無名🚲.gpx",
+        `${longFolder}/2026_12_18.gpx`
+    ];
+    const point = trackPoint(35, 135, "2026-12-18T01:00:00Z", 40);
+    const sources = [
+        gpx("走行🐱テスト", [point]), gpx("", [point]), gpx(longTrack, [point], [point])
+    ];
+    const h = createHarness({ sourcePaths, read: (file, index) => new File([sources[index]], file.name) });
+    assert(await h.controller.exportGdb("all"), "unsupported or long name blocked the full GDB export");
+    const [named, fromFile, first, second] = await inspectGdb(h.saved[0].blob);
+    assert(named.name === "走行[U+1F431]テスト" && fromFile.name === "無名[U+1F6B2]",
+        "unsupported characters were not escaped, or representable text was altered");
+    assert(named.path === "/TrailBook/ロードスター[U+1F431]" && fromFile.path === named.path,
+        "a shared folder with an unsupported name was lost or duplicated");
+    assert(first.path === `/TrailBook/${"峠".repeat(125)}...` && second.path === first.path,
+        "folder name did not truncate at a complete multibyte character");
+    assert(first.name === "道".repeat(120) + "[U+1F6B2]道..." &&
+        second.name === "道".repeat(120) + "...(1)",
+    "long Track name split an escape or lost the segment suffix");
+    assert(h.controller.panel.status.textContent.includes("6件の名前を調整"),
+        "export did not disclose the number of adjusted names");
+    assert(await h.controller.exportZip("all"), "GDB name fallback broke the ZIP export");
+    const zip = await readStoredZip(h.saved[1].blob);
+    assert(zip.every(({ path, data }, index) => path === sourcePaths[index] && data === sources[index]),
+        "GDB name fallback changed original paths or GPX content exported by ZIP");
 }
 
 async function testGuardsAndStreaming() {
@@ -372,6 +400,7 @@ async function testZipLimits() {
 try {
     await testExports();
     await testGdbExport();
+    await testGdbNameFallback();
     await testGuardsAndStreaming();
     await testZipLimits();
     output.textContent = `PASS: ${assertions} assertions`;

@@ -3,6 +3,7 @@ import { resolveTrackDisplayDate } from "./TrackSummaryBuilder.js";
 
 const MAX_BYTES = 256 * 1024 * 1024;
 const MAX_SOURCE_BYTES = 32 * 1024 * 1024;
+const MAX_NAME_BYTES = 254;
 const WGS84_CODE = 901001;
 const CLOCK_OFFSET = 9 * 60 * 60;
 const MAX_TIMESTAMP = 0xffffffff;
@@ -18,7 +19,7 @@ const FILE_HEADER = Uint8Array.from((
 
 let windowsJapanese;
 
-function encodeName(name) {
+function encodeName(name, suffix = "") {
     if (!windowsJapanese) {
         const decoder = new TextDecoder("shift_jis", { fatal: true });
         windowsJapanese = new Map();
@@ -37,14 +38,34 @@ function encodeName(name) {
             }
         }
     }
-    const bytes = [];
+    const ascii = text => Array.from(text, char => char.charCodeAt(0));
+    const suffixBytes = ascii(suffix);
+    const limit = MAX_NAME_BYTES - suffixBytes.length;
+    const parts = [];
+    let length = 0;
+    let adapted = false;
+    let truncated = false;
     for (const char of name) {
-        const value = windowsJapanese.get(char);
-        if (!value) throw new Error("フォルダ名またはTrack名にGDBで保存できない文字があります。");
-        bytes.push(...value);
-        if (bytes.length >= 255) throw new Error("フォルダ名またはTrack名がGDBの上限を超えます。");
+        let value = windowsJapanese.get(char);
+        if (!value) {
+            // Keep unsupported characters distinguishable without writing non-CP932 bytes.
+            value = ascii(`[U+${char.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}]`);
+            adapted = true;
+        }
+        if (length + value.length > limit) {
+            truncated = adapted = true;
+            break;
+        }
+        parts.push(value);
+        length += value.length;
     }
-    return Uint8Array.from(bytes);
+    if (truncated) {
+        const ellipsis = ascii("...");
+        // Only trim complete encoded characters, including complete fallback tokens.
+        while (length + ellipsis.length > limit) length -= parts.pop().length;
+        parts.push(ellipsis);
+    }
+    return { bytes: Uint8Array.from([...parts.flat(), ...suffixBytes]), adapted };
 }
 
 class BinaryRecord {
@@ -123,8 +144,7 @@ function fillPointTimes(points, fallback, check) {
     return { times, substitutedTimeCount };
 }
 
-function folderRecord(id, parentId, name) {
-    const bytes = encodeName(name);
+function folderRecord(id, parentId, bytes) {
     const record = new BinaryRecord(29 + bytes.length);
     record.u32(id);
     record.u32(parentId);
@@ -199,6 +219,7 @@ export default class KashmirGdbWriter {
         this.tracks = [];
         this.missingElevationCount = 0;
         this.substitutedTimeCount = 0;
+        this.adaptedNameCount = 0;
         this.bytes = FILE_HEADER.length + 48;
     }
 
@@ -232,13 +253,14 @@ export default class KashmirGdbWriter {
                 this.check();
                 const points = children(segment, "trkpt");
                 if (!points.length) throw new Error("ポイントを含まない区間があります。");
-                const nameBytes = encodeName(index ? `${name}(${index})` : name);
+                const { bytes: nameBytes, adapted } = encodeName(name, index ? `(${index})` : "");
                 const size = trackByteLength(points.length, nameBytes.length);
                 this.#reserve(size);
                 const record = trackRecord(nameBytes, folder, points, size, fallback, this.check);
                 this.tracks.push(record.bytes);
                 this.missingElevationCount += record.missingElevationCount;
                 this.substitutedTimeCount += record.substitutedTimeCount;
+                if (adapted) this.adaptedNameCount += 1;
             }
         }
     }
@@ -264,7 +286,8 @@ export default class KashmirGdbWriter {
         }
         return {
             missingElevationCount: this.missingElevationCount,
-            substitutedTimeCount: this.substitutedTimeCount
+            substitutedTimeCount: this.substitutedTimeCount,
+            adaptedNameCount: this.adaptedNameCount
         };
     }
 
@@ -275,9 +298,11 @@ export default class KashmirGdbWriter {
             key += "/" + name;
             if (!this.folders.has(key)) {
                 const id = 256 + this.folders.size;
-                const record = folderRecord(id, parent, name);
+                const { bytes, adapted } = encodeName(name);
+                const record = folderRecord(id, parent, bytes);
                 this.#reserve(record.length);
                 this.folders.set(key, { id, record });
+                if (adapted) this.adaptedNameCount += 1;
             }
             parent = this.folders.get(key).id;
         }
