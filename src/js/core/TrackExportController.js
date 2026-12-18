@@ -164,9 +164,10 @@ export default class TrackExportController {
                 this.#render();
                 await sink.finish();
             }
-            const note = result?.missingElevationCount
-                ? ` 標高未記録の${result.missingElevationCount}点は仮の0 mで出力しました。`
-                : "";
+            const note = [
+                result?.substitutedTimeCount && ` 時刻が未記録・無効の${result.substitutedTimeCount}点に仮の時刻を入れました。`,
+                result?.missingElevationCount && ` 標高が未記録・無効の${result.missingElevationCount}点は仮の0 mで出力しました。`
+            ].filter(Boolean).join("");
             this.#message(`${sources.length}件のエクスポートを完了しました。${note}`, fromInfo);
             return true;
         } catch (error) {

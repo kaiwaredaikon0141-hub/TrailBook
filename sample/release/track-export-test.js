@@ -238,17 +238,11 @@ async function testGdbExport() {
     assert(await h.controller.exportGdb("all"), "GDB full-library export failed");
     assert((await inspectGdb(h.saved[1].blob)).at(-1).name === "ライブラリ全件",
         "GDB full-library export left out an unchecked Track");
-    for (const invalid of [
-        gpx("未記録", [point(0, 12, null)]),
-        gpx("標高不正", [point(0, "invalid")]),
-        gpx("未記録", [point(0, 12, "2026-02-30T01:00:00Z")])
-    ]) {
-        sources[1] = invalid;
-        assert(!await h.controller.exportGdb("checked") && h.saved.length === 2 &&
-            h.controller.panel.status.textContent.includes(paths[1]) &&
-            h.controller.panel.status.textContent.includes("個別GPX"),
-        "GDB invented missing information or silently published an incomplete file");
-    }
+    sources[1] = gpx("位置不正", [trackPoint(91, 135, null, null)]);
+    assert(!await h.controller.exportGdb("checked") && h.saved.length === 2 &&
+        h.controller.panel.status.textContent.includes(paths[1]) &&
+        h.controller.panel.status.textContent.includes("位置が不正"),
+    "GDB extrapolated invalid coordinates or silently published an incomplete file");
     sources[1] = gpx("非対応文字🐱", [point(0)]);
     assert(!await h.controller.exportGdb("checked") && h.saved.length === 2 &&
         h.controller.panel.status.textContent.includes("保存できない文字"),
@@ -264,19 +258,32 @@ async function testGdbExport() {
         (await inspectGdb(selected.blob)).map(track => track.name).join() === "ライブラリ全件",
     "GDB selected scope included other Tracks or omitted an unchecked selected Track");
 
-    sources[2] = gpx("標高未記録の確認", [
-        point(0, null), point(1, 0), point(2, 12.75), point(3, "")
-    ]);
-    assert(await h.controller.exportGdb("selected"), "missing elevations blocked GDB export");
-    const [filledTrack] = await inspectGdb(h.saved[4].blob);
-    assert(filledTrack.points.map(values => values[2]).join() === "0,0,12.75,0",
-        "unrecorded elevation was not written as zero, or measured values were replaced");
-    assert(h.controller.panel.status.textContent.includes("標高未記録の2点") &&
+    sources[1] = gpx("日付があるファイル", [point(0, null, null), point(1, 0, "")]);
+    sources[2] = gpx("時刻・標高の補完", [
+        point(0, null, null), point(1, 0), point(2, 12.75, "2026-02-30T01:00:00Z"),
+        point(3, "invalid", "not-a-time"), point(4, -1.5, "2026-12-18T12:01:31+09:00"),
+        point(5, "", "")
+    ], [point(6, 0, null), point(7, 0, "2200-01-01T00:00:00Z")]);
+    assert(await h.controller.exportGdb("all"), "missing or invalid time/elevation blocked full GDB export");
+    const [, , dated, mixed, undated] = await inspectGdb(h.saved[4].blob);
+    const seconds = Date.parse(time) / 1000;
+    const datedStart = Date.parse("2026-12-01T00:00:00+09:00") / 1000;
+    const undatedStart = Date.parse("2000-01-01T00:00:00+09:00") / 1000;
+    assert(dated.points.map(values => values[3]).join() === [datedStart, datedStart + 1].join(),
+        "all missing times lost the GPX filename date or did not advance");
+    assert(mixed.points.map(values => values[3] - seconds).join() === "-1,0,10,20,30,31",
+        "time gap filling moved real timestamps or did not handle leading/middle/trailing gaps");
+    assert(mixed.points.map(values => values[2]).join() === "0,0,12.75,0,-1.5,0",
+        "missing/invalid elevations were not filled with zero, or measured values were replaced");
+    assert(undated.points.map(values => values[3]).join() === [undatedStart, undatedStart + 1].join(),
+        "undated segment failed to use a deterministic valid time or kept an out-of-range time");
+    assert(h.controller.panel.status.textContent.includes("時刻が未記録・無効の8点") &&
+        h.controller.panel.status.textContent.includes("標高が未記録・無効の4点") &&
         h.controller.panel.status.textContent.includes("仮の0 m"),
-    "GDB did not disclose which count was substituted, or counted a valid 0 m");
+    "GDB did not report the correct substituted point counts");
     assert(await h.controller.exportZip("selected") &&
         (await readStoredZip(h.saved[5].blob))[0].data === sources[2],
-    "GDB elevation fallback altered the GPX content carried by ZIP");
+    "GDB fallbacks altered the GPX content carried by ZIP");
 }
 
 async function testGuardsAndStreaming() {

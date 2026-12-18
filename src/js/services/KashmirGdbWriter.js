@@ -1,9 +1,12 @@
 import GPXLoader from "./GPXLoader.js";
+import { resolveTrackDisplayDate } from "./TrackSummaryBuilder.js";
 
 const MAX_BYTES = 256 * 1024 * 1024;
 const MAX_SOURCE_BYTES = 32 * 1024 * 1024;
 const WGS84_CODE = 901001;
 const CLOCK_OFFSET = 9 * 60 * 60;
+const MAX_TIMESTAMP = 0xffffffff;
+const DEFAULT_TIMESTAMP = Date.parse("2000-01-01T00:00:00+09:00") / 1000;
 const NO_AUXILIARY_VALUE = -9999.9;
 // The fixed 131-byte envelope shared by the native and verified proof files.
 const FILE_HEADER = Uint8Array.from((
@@ -72,24 +75,52 @@ function coordinates(point) {
     return [Number(latitude), Number(longitude)];
 }
 
-function pointValues(point) {
-    const value = tag => [...point.children].find(node => node.localName === tag)?.textContent.trim();
-    const elevation = value("ele");
-    const time = value("time");
-    if (!time) {
-        throw new Error("時刻が未記録の点があります。個別GPXの出力を使用してください。");
-    }
-    if (elevation && !Number.isFinite(Number(elevation))) {
-        throw new Error("標高が不正な点があります。個別GPXの出力を使用してください。");
-    }
+function pointValue(point, tag) {
+    return [...point.children].find(node => node.localName === tag)?.textContent.trim();
+}
+
+function pointTime(point) {
+    const time = pointValue(point, "time");
+    if (!time) return null;
     const iso = /^(\d{4})-(\d\d)-(\d\d)T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.exec(time);
     const seconds = iso ? Math.floor(Date.parse(time) / 1000) : NaN;
     const calendarDay = iso && new Date(Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3])));
-    if (!Number.isFinite(seconds) || seconds < CLOCK_OFFSET || seconds > 0xffffffff ||
-        calendarDay.getUTCMonth() !== Number(iso[2]) - 1 || calendarDay.getUTCDate() !== Number(iso[3])) {
-        throw new Error("GDBに保存できない時刻の点があります。個別GPXの出力を使用してください。");
+    return Number.isFinite(seconds) && seconds >= CLOCK_OFFSET && seconds <= MAX_TIMESTAMP &&
+        calendarDay.getUTCMonth() === Number(iso[2]) - 1 && calendarDay.getUTCDate() === Number(iso[3])
+        ? seconds : null;
+}
+
+function fallbackTime(basename) {
+    const date = resolveTrackDisplayDate(null, basename);
+    if (!date) return DEFAULT_TIMESTAMP;
+    // Read the filename's calendar date as midnight in the GDB's Japan convention.
+    const seconds = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 1000 - CLOCK_OFFSET;
+    return seconds >= CLOCK_OFFSET && seconds <= MAX_TIMESTAMP ? seconds : DEFAULT_TIMESTAMP;
+}
+
+function fillPointTimes(points, fallback, check) {
+    const times = new Uint32Array(points.length);
+    let left = -1;
+    let substitutedTimeCount = 0;
+    for (let right = 0; right < points.length; right += 1) {
+        if (right % 256 === 0) check();
+        const seconds = pointTime(points[right]);
+        if (seconds === null) continue;
+        for (let index = left + 1; index < right; index += 1) {
+            if (index % 256 === 0) check();
+            times[index] = left < 0 ? Math.max(CLOCK_OFFSET, seconds - (right - index))
+                : Math.round(times[left] + (seconds - times[left]) * (index - left) / (right - left));
+        }
+        substitutedTimeCount += right - left - 1;
+        times[right] = seconds;
+        left = right;
     }
-    return [...coordinates(point), elevation ? Number(elevation) : null, seconds];
+    for (let index = left + 1; index < times.length; index += 1) {
+        if (index % 256 === 0) check();
+        times[index] = Math.min(MAX_TIMESTAMP, left < 0 ? fallback + index : times[left] + index - left);
+        substitutedTimeCount += 1;
+    }
+    return { times, substitutedTimeCount };
 }
 
 function folderRecord(id, parentId, name) {
@@ -113,7 +144,8 @@ function trackByteLength(pointCount, nameLength) {
     return length;
 }
 
-function trackRecord(name, folderId, points, size, check) {
+function trackRecord(name, folderId, points, size, fallback, check) {
+    const { times, substitutedTimeCount } = fillPointTimes(points, fallback, check);
     const record = new BinaryRecord(size);
     record.u32(name.length + 5);
     record.block(name);
@@ -129,15 +161,19 @@ function trackRecord(name, folderId, points, size, check) {
     let missingElevationCount = 0;
     points.forEach((point, index) => {
         if (index % 256 === 0) check();
-        const [lat, lon, elevation, seconds] = pointValues(point);
+        const [lat, lon] = coordinates(point);
+        const rawElevation = pointValue(point, "ele");
+        const elevation = rawElevation ? Number(rawElevation) : NaN;
+        const seconds = times[index];
         const label = encoder.encode(`No. ${index + 1}`);
         record.u32(label.length);
         record.block(label);
         record.double(lat);
         record.double(lon);
-        // Native GDB stores a numeric altitude; explicitly use 0 m only when absent.
-        if (elevation === null) missingElevationCount += 1;
-        record.double(elevation ?? 0);
+        // Native GDB stores a numeric altitude; use 0 m for unusable values only.
+        const hasElevation = Number.isFinite(elevation);
+        if (!hasElevation) missingElevationCount += 1;
+        record.double(hasElevation ? elevation : 0);
         record.double(NO_AUXILIARY_VALUE);
         record.double(NO_AUXILIARY_VALUE);
         // Reproduce both clocks in the native record, using its Japan convention.
@@ -148,7 +184,7 @@ function trackRecord(name, folderId, points, size, check) {
         record.block([0x40, 0x80]);
         record.zero(19);
     });
-    return { bytes: record.finish(), missingElevationCount };
+    return { bytes: record.finish(), missingElevationCount, substitutedTimeCount };
 }
 
 /** Tracks-only KASHMIRGD2 export derived from native files and native readback. */
@@ -162,6 +198,7 @@ export default class KashmirGdbWriter {
         this.folders = new Map();
         this.tracks = [];
         this.missingElevationCount = 0;
+        this.substitutedTimeCount = 0;
         this.bytes = FILE_HEADER.length + 48;
     }
 
@@ -185,6 +222,7 @@ export default class KashmirGdbWriter {
         if (!tracks.length) throw new Error("Trackが含まれていません。");
         const parts = path.split("/");
         const basename = parts.pop().replace(/\.gpx$/i, "");
+        const fallback = fallbackTime(basename);
         const folder = this.#ensureFolder(parts);
         for (const track of tracks) {
             const segments = children(track, "trkseg");
@@ -197,9 +235,10 @@ export default class KashmirGdbWriter {
                 const nameBytes = encodeName(index ? `${name}(${index})` : name);
                 const size = trackByteLength(points.length, nameBytes.length);
                 this.#reserve(size);
-                const record = trackRecord(nameBytes, folder, points, size, this.check);
+                const record = trackRecord(nameBytes, folder, points, size, fallback, this.check);
                 this.tracks.push(record.bytes);
                 this.missingElevationCount += record.missingElevationCount;
+                this.substitutedTimeCount += record.substitutedTimeCount;
             }
         }
     }
@@ -223,7 +262,10 @@ export default class KashmirGdbWriter {
             this.check();
             await this.write(record);
         }
-        return { missingElevationCount: this.missingElevationCount };
+        return {
+            missingElevationCount: this.missingElevationCount,
+            substitutedTimeCount: this.substitutedTimeCount
+        };
     }
 
     #ensureFolder(parts) {
