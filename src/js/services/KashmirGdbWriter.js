@@ -1,0 +1,241 @@
+import GPXLoader from "./GPXLoader.js";
+
+const MAX_BYTES = 256 * 1024 * 1024;
+const MAX_SOURCE_BYTES = 32 * 1024 * 1024;
+const WGS84_CODE = 901001;
+const CLOCK_OFFSET = 9 * 60 * 60;
+const NO_AUXILIARY_VALUE = -9999.9;
+// The fixed 131-byte envelope shared by the native and verified proof files.
+const FILE_HEADER = Uint8Array.from((
+    "4b4153484d49524744322082b182cc837483408343838b82cd836f83438369838a89bb" +
+    "82b582dc82b582bd2e8365834c8358836782c595d28f5782b582bd82a28fea8d8782cd" +
+    "2c504f542c54524b2c575054208c608eae82d682cc2c8f9182ab8f6f82b5815e93c7" +
+    "82dd8d9e82dd8b40945c82f082a88e6782a282ad82be82b382a22e"
+).match(/../g), value => Number.parseInt(value, 16));
+
+let windowsJapanese;
+
+function encodeName(name) {
+    if (!windowsJapanese) {
+        const decoder = new TextDecoder("shift_jis", { fatal: true });
+        windowsJapanese = new Map();
+        const index = (...bytes) => {
+            try {
+                const text = decoder.decode(Uint8Array.from(bytes));
+                if (text && !windowsJapanese.has(text)) windowsJapanese.set(text, bytes);
+            } catch { /* Invalid byte pair. */ }
+        };
+        for (let byte = 0x20; byte <= 0x7e; byte += 1) index(byte);
+        for (let byte = 0xa1; byte <= 0xdf; byte += 1) index(byte);
+        for (let lead = 0x81; lead <= 0xfc; lead += 1) {
+            if (lead > 0x9f && lead < 0xe0) continue;
+            for (let trail = 0x40; trail <= 0xfc; trail += 1) {
+                if (trail !== 0x7f) index(lead, trail);
+            }
+        }
+    }
+    const bytes = [];
+    for (const char of name) {
+        const value = windowsJapanese.get(char);
+        if (!value) throw new Error("フォルダ名またはTrack名にGDBで保存できない文字があります。");
+        bytes.push(...value);
+        if (bytes.length >= 255) throw new Error("フォルダ名またはTrack名がGDBの上限を超えます。");
+    }
+    return Uint8Array.from(bytes);
+}
+
+class BinaryRecord {
+    constructor(length) {
+        this.bytes = new Uint8Array(length);
+        this.view = new DataView(this.bytes.buffer);
+        this.offset = 0;
+    }
+    block(bytes) { this.bytes.set(bytes, this.offset); this.offset += bytes.length; }
+    u32(value) { this.view.setUint32(this.offset, value, true); this.offset += 4; }
+    double(value) { this.view.setFloat64(this.offset, value, true); this.offset += 8; }
+    zero(bytes) { this.offset += bytes; }
+    date(seconds) { this.u32(seconds); this.block([1, 0]); }
+    finish() {
+        if (this.offset !== this.bytes.length) throw new Error("GDBレコード長が一致しません。");
+        return this.bytes;
+    }
+}
+
+function coordinates(point) {
+    const latitude = point.getAttribute("lat")?.trim();
+    const longitude = point.getAttribute("lon")?.trim();
+    if (!latitude || !longitude || !Number.isFinite(Number(latitude)) ||
+        !Number.isFinite(Number(longitude)) || Math.abs(Number(latitude)) > 90 ||
+        Math.abs(Number(longitude)) > 180) {
+        throw new Error("位置が不正なTrackPointがあります。個別GPXの出力を使用してください。");
+    }
+    return [Number(latitude), Number(longitude)];
+}
+
+function pointValues(point) {
+    const value = tag => [...point.children].find(node => node.localName === tag)?.textContent.trim();
+    const elevation = value("ele");
+    const time = value("time");
+    if (!elevation || !Number.isFinite(Number(elevation)) || !time) {
+        throw new Error("時刻または標高が未記録の点があります。個別GPXの出力を使用してください。");
+    }
+    const iso = /^(\d{4})-(\d\d)-(\d\d)T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.exec(time);
+    const seconds = iso ? Math.floor(Date.parse(time) / 1000) : NaN;
+    const calendarDay = iso && new Date(Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3])));
+    if (!Number.isFinite(seconds) || seconds < CLOCK_OFFSET || seconds > 0xffffffff ||
+        calendarDay.getUTCMonth() !== Number(iso[2]) - 1 || calendarDay.getUTCDate() !== Number(iso[3])) {
+        throw new Error("GDBに保存できない時刻の点があります。個別GPXの出力を使用してください。");
+    }
+    return [...coordinates(point), Number(elevation), seconds];
+}
+
+function folderRecord(id, parentId, name) {
+    const bytes = encodeName(name);
+    const record = new BinaryRecord(29 + bytes.length);
+    record.u32(id);
+    record.u32(parentId);
+    record.block([bytes.length]);
+    record.block(bytes);
+    record.u32(1);
+    record.zero(16);
+    return record.finish();
+}
+
+function trackByteLength(pointCount, nameLength) {
+    // Each point has an 80-byte body, a length field, and the label "No. N".
+    let length = 35 + nameLength;
+    for (let first = 1, digits = 1; first <= pointCount; first *= 10, digits += 1) {
+        length += (Math.min(first * 10 - 1, pointCount) - first + 1) * (88 + digits);
+    }
+    return length;
+}
+
+function trackRecord(name, folderId, points, size, check) {
+    const record = new BinaryRecord(size);
+    record.u32(name.length + 5);
+    record.block(name);
+    record.zero(1);
+    record.u32(WGS84_CODE);
+    record.u32(1); // visible
+    record.u32(points.length);
+    record.block([0, 1, 0, 0x40, 0x80, 0]);
+    record.u32(2);
+    record.u32(1);
+    record.u32(folderId);
+    const encoder = new TextEncoder();
+    points.forEach((point, index) => {
+        if (index % 256 === 0) check();
+        const [lat, lon, elevation, seconds] = pointValues(point);
+        const label = encoder.encode(`No. ${index + 1}`);
+        record.u32(label.length);
+        record.block(label);
+        record.double(lat);
+        record.double(lon);
+        record.double(elevation);
+        record.double(NO_AUXILIARY_VALUE);
+        record.double(NO_AUXILIARY_VALUE);
+        // Reproduce both clocks in the native record, using its Japan convention.
+        record.date(seconds - CLOCK_OFFSET);
+        record.u32(WGS84_CODE);
+        record.block([0, 0, 1]);
+        record.date(seconds);
+        record.block([0x40, 0x80]);
+        record.zero(19);
+    });
+    return record.finish();
+}
+
+/** Tracks-only KASHMIRGD2 export derived from native files and native readback. */
+export default class KashmirGdbWriter {
+    constructor({ write, check = () => {}, maxBytes = MAX_BYTES, rootName = "TrailBook" }) {
+        this.write = write;
+        this.check = check;
+        this.maxBytes = Math.min(maxBytes, MAX_BYTES);
+        this.rootName = rootName;
+        this.loader = new GPXLoader();
+        this.folders = new Map();
+        this.tracks = [];
+        this.bytes = FILE_HEADER.length + 48;
+    }
+
+    async add(path, file) {
+        if (file.size > MAX_SOURCE_BYTES) {
+            throw new Error("このGPXはGDB変換の上限を超えます。個別GPXの出力を使用してください。");
+        }
+        this.check();
+        const xml = await this.loader.decode(file);
+        this.check();
+        if (xml.includes("\uFFFD") || /<!DOCTYPE/i.test(xml)) {
+            throw new Error("元のGPXを正確に読み込めません。個別GPXの出力を使用してください。");
+        }
+        const doc = new DOMParser().parseFromString(xml, "application/xml");
+        const root = doc.documentElement;
+        if (root?.localName !== "gpx" || doc.getElementsByTagName("parsererror").length) {
+            throw new Error("GPXを解析できません。個別GPXの出力を使用してください。");
+        }
+        const children = (element, type) => [...element.children].filter(node => node.localName === type);
+        const tracks = children(root, "trk");
+        if (!tracks.length) throw new Error("Trackが含まれていません。");
+        const parts = path.split("/");
+        const basename = parts.pop().replace(/\.gpx$/i, "");
+        const folder = this.#ensureFolder(parts);
+        for (const track of tracks) {
+            const segments = children(track, "trkseg");
+            if (!segments.length) throw new Error("区間を含まないTrackがあります。");
+            const name = children(track, "name")[0]?.textContent.trim() || basename;
+            for (const [index, segment] of segments.entries()) {
+                this.check();
+                const points = children(segment, "trkpt");
+                if (!points.length) throw new Error("ポイントを含まない区間があります。");
+                const nameBytes = encodeName(index ? `${name}(${index})` : name);
+                const size = trackByteLength(points.length, nameBytes.length);
+                this.#reserve(size);
+                this.tracks.push(trackRecord(nameBytes, folder, points, size, this.check));
+            }
+        }
+    }
+
+    async finish() {
+        const header = new BinaryRecord(FILE_HEADER.length + 44);
+        header.block(FILE_HEADER);
+        header.u32(202);
+        header.u32(307);
+        header.zero(32);
+        header.u32(this.folders.size);
+        await this.write(header.finish());
+        for (const { record } of this.folders.values()) {
+            this.check();
+            await this.write(record);
+        }
+        const count = new BinaryRecord(4);
+        count.u32(this.tracks.length);
+        await this.write(count.finish());
+        for (const record of this.tracks) {
+            this.check();
+            await this.write(record);
+        }
+    }
+
+    #ensureFolder(parts) {
+        let parent = 3; // native Track root
+        let key = "";
+        for (const name of [this.rootName, ...parts]) {
+            key += "/" + name;
+            if (!this.folders.has(key)) {
+                const id = 256 + this.folders.size;
+                const record = folderRecord(id, parent, name);
+                this.#reserve(record.length);
+                this.folders.set(key, { id, record });
+            }
+            parent = this.folders.get(key).id;
+        }
+        return parent;
+    }
+
+    #reserve(size) {
+        if (this.bytes + size > this.maxBytes) {
+            throw new Error("GDBの上限を超えます。対象を絞って再試行してください。");
+        }
+        this.bytes += size;
+    }
+}

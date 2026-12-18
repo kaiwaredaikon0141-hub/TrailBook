@@ -29,7 +29,7 @@ const text = [
     "<gpx><trk><name>unchecked</name></trk></gpx>"
 ];
 
-function createHarness({ pickZip = null, read, isBlocked = () => false } = {}) {
+function createHarness({ pickFile = null, read, isBlocked = () => false } = {}) {
     const eventBus = new EventBus();
     const selectionState = new SelectionState();
     const displayState = new DisplayState();
@@ -51,7 +51,7 @@ function createHarness({ pickZip = null, read, isBlocked = () => false } = {}) {
         displayState.setChecked(entry.relativePath, index !== 2);
     }
     const controller = new TrackExportController({
-        eventBus, selectionState, displayState, catalog, trackInfo, isBlocked, pickZip,
+        eventBus, selectionState, displayState, catalog, trackInfo, isBlocked, pickFile,
         sourceResolver: new TrackSourceResolver({ catalog, getLibraryIdentity: () => identity }),
         saveDownload: (blob, filename) => saved.push({ blob, filename })
     });
@@ -143,6 +143,128 @@ async function testExports() {
     }
 }
 
+function trackPoint(lat, lon, time, ele) {
+    return `<trkpt lat="${lat}" lon="${lon}">${ele === null ? "" : `<ele>${ele}</ele>`}
+        ${time === null ? "" : `<time>${time}</time>`}</trkpt>`;
+}
+
+function gpx(name, ...segments) {
+    return `<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1">
+        <trk>${name ? `<name>${name}</name>` : ""}${segments.map(points =>
+            `<trkseg>${points.join("")}</trkseg>`).join("")}</trk></gpx>`;
+}
+
+async function inspectGdb(blob) {
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const view = new DataView(bytes.buffer);
+    const u32 = offset => view.getUint32(offset, true);
+    const f64 = offset => view.getFloat64(offset, true);
+    const decoder = new TextDecoder("shift_jis", { fatal: true });
+    const textAt = (offset, size) => decoder.decode(bytes.slice(offset, offset + size));
+    assert(textAt(0, 10) === "KASHMIRGD2" && u32(131) === 202 && u32(135) === 307,
+        "Kashmir GDB header doesn't match proven format");
+    const folders = new Map([[3, ""]]);
+    let pos = 175;
+    for (let index = 0; index < u32(171); index += 1) {
+        const parent = folders.get(u32(pos + 4));
+        assert(parent !== undefined, "GDB child folder precedes its parent");
+        folders.set(u32(pos), parent + "/" + textAt(pos + 9, bytes[pos + 8]));
+        pos += 29 + bytes[pos + 8];
+    }
+    const count = u32(pos);
+    const tracks = [];
+    pos += 4;
+    for (let index = 0; index < count; index += 1) {
+        const h = pos + u32(pos);
+        const track = {
+            name: textAt(pos + 4, h - pos - 5),
+            path: folders.get(u32(h + 26)),
+            points: []
+        };
+        const pointCount = u32(h + 8);
+        assert(u32(h + 18) === 2 && u32(h) === 901001 && track.path,
+            "Track fields aren't in the position expected by the native importer");
+        pos = h + 30;
+        for (let point = 0; point < pointCount; point += 1) {
+            const start = pos + 4 + u32(pos);
+            const time = u32(start + 53);
+            assert(u32(start + 40) + 32400 === time, "native GDB clock fields disagree");
+            track.points.push([f64(start), f64(start + 8), f64(start + 16), time]);
+            pos = start + 80;
+        }
+        tracks.push(track);
+    }
+    assert(pos === bytes.length, "bytes after the last GDB track or truncated data");
+    return tracks;
+}
+
+async function testGdbExport() {
+    const time = "2026-12-18T12:01:01+09:00";
+    const point = (n, ele = 0, at = time) => trackPoint(35 + n, 135 + n, at, ele);
+    // 3 and 1 point segments catch the earlier count/layout mismatch.
+    const sources = [
+        gpx("試験Track A", [point(0, 123.25), point(1), point(2, -1.5)], [point(3)]),
+        gpx("", [point(4)]),
+        gpx("ライブラリ全件", [point(5, 12)])
+    ];
+    let fileType;
+    const h = createHarness({
+        async pickFile(options) {
+            fileType = options.types[0];
+            return null;
+        },
+        read: (file, index) => new File([sources[index]], file.name)
+    });
+    h.trackTools.element.open = true;
+    h.controller.panel.element.querySelector("details").open = true;
+    h.controller.panel.gdbButton.click();
+    await waitFor(() => !h.controller.job);
+    assert(fileType?.accept?.["application/octet-stream"]?.[0] === ".gdb",
+        "GDB button did not use a GDB-only destination");
+    assert(h.saved.length === 1 && h.saved[0].filename.endsWith("-checked.gdb"),
+        "GDB button did not download the checked Tracks");
+    const tracks = await inspectGdb(h.saved[0].blob);
+    assert(tracks.map(track => track.name).join("|") === "試験Track A|試験Track A(1)|2026_12_01",
+        "segment separation, original Track name, or source filename fallback was lost");
+    assert(tracks.map(track => track.path).join("|") ===
+        "/TrailBook/ロードスター|/TrailBook/ロードスター|/TrailBook/別フォルダ",
+    "GDB Track folder references broke the hierarchy");
+    assert(tracks.map(track => track.points.length).join() === "3,1,1",
+        "GDB point counts dropped or joined segments");
+    assert(tracks[0].points.every((item, index) =>
+        item[0] === 35 + index && item[1] === 135 + index &&
+        item[2] === [123.25, 0, -1.5][index] && item[3] === Date.parse(time) / 1000
+    ), "coordinates, zero elevation, or offset timestamp changed in GDB");
+    assert(await h.controller.exportGdb("all"), "GDB full-library export failed");
+    assert((await inspectGdb(h.saved[1].blob)).at(-1).name === "ライブラリ全件",
+        "GDB full-library export left out an unchecked Track");
+    for (const invalid of [
+        gpx("未記録", [point(0, 12, null)]),
+        gpx("未記録", [point(0, null)]),
+        gpx("未記録", [point(0, 12, "2026-02-30T01:00:00Z")])
+    ]) {
+        sources[1] = invalid;
+        assert(!await h.controller.exportGdb("checked") && h.saved.length === 2 &&
+            h.controller.panel.status.textContent.includes(paths[1]) &&
+            h.controller.panel.status.textContent.includes("個別GPX"),
+        "GDB invented missing information or silently published an incomplete file");
+    }
+    sources[1] = gpx("非対応文字🐱", [point(0)]);
+    assert(!await h.controller.exportGdb("checked") && h.saved.length === 2 &&
+        h.controller.panel.status.textContent.includes("保存できない文字"),
+    "GDB silently altered an unsupported character");
+    assert(await h.controller.exportZip("checked") && h.saved[2].filename.endsWith("-checked.zip"),
+        "GDB restrictions broke the original GPX/ZIP output");
+    h.select(paths[2]);
+    h.controller.panel.scope.value = "selected";
+    h.controller.panel.gdbButton.click();
+    await waitFor(() => !h.controller.job);
+    const selected = h.saved[3];
+    assert(selected?.filename.endsWith("-selected.gdb") &&
+        (await inspectGdb(selected.blob)).map(track => track.name).join() === "ライブラリ全件",
+    "GDB selected scope included other Tracks or omitted an unchecked selected Track");
+}
+
 async function testGuardsAndStreaming() {
     const pending = [];
     let pickCalls = 0;
@@ -150,7 +272,7 @@ async function testGuardsAndStreaming() {
     let aborted = 0;
     let blocked = false;
     let onWrite = () => {};
-    const pickZip = async options => {
+    const pickFile = async options => {
         pickCalls += 1;
         assert(options.types[0].accept["application/zip"][0] === ".zip",
             "ZIP picker allows an unrelated default file type");
@@ -162,7 +284,7 @@ async function testGuardsAndStreaming() {
             };
         } };
     };
-    const harness = createHarness({ pickZip, isBlocked: () => blocked,
+    const harness = createHarness({ pickFile, isBlocked: () => blocked,
         read: (file, index) => {
             if (index === 2) throw new DOMException("Test failure", "NotReadableError");
             return file;
@@ -228,6 +350,7 @@ async function testZipLimits() {
 
 try {
     await testExports();
+    await testGdbExport();
     await testGuardsAndStreaming();
     await testZipLimits();
     output.textContent = `PASS: ${assertions} assertions`;

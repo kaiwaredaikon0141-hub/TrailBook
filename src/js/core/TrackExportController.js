@@ -1,7 +1,12 @@
 import StoredZipWriter, { isExportableGpxPath } from "../services/StoredZipWriter.js";
+import KashmirGdbWriter from "../services/KashmirGdbWriter.js";
 import TrackExportPanel from "../ui/TrackExportPanel.js";
 
-const BROWSER_ZIP_LIMIT = 256 * 1024 * 1024;
+const BROWSER_EXPORT_LIMIT = 256 * 1024 * 1024;
+const FORMATS = {
+    zip: { label: "ZIP", suffix: ".zip", mime: "application/zip", Writer: StoredZipWriter },
+    gdb: { label: "GDB", suffix: ".gdb", mime: "application/octet-stream", Writer: KashmirGdbWriter }
+};
 
 function download(blob, filename) {
     const url = URL.createObjectURL(blob);
@@ -32,11 +37,11 @@ export default class TrackExportController {
         eventBus, selectionState, displayState, catalog, sourceResolver, trackInfo,
         isBlocked = () => false, panel = new TrackExportPanel(),
         saveDownload = download,
-        pickZip = globalThis.showSaveFilePicker?.bind(globalThis)
+        pickFile = globalThis.showSaveFilePicker?.bind(globalThis)
     }) {
         Object.assign(this, {
             eventBus, selectionState, displayState, catalog, sourceResolver,
-            trackInfo, isBlocked, panel, saveDownload, pickZip
+            trackInfo, isBlocked, panel, saveDownload, pickFile
         });
         this.job = null;
         this.message = "";
@@ -47,6 +52,7 @@ export default class TrackExportController {
         this.panel.bind({
             selected: () => void this.exportSelected(),
             zip: scope => void this.exportZip(scope),
+            gdb: scope => void this.exportGdb(scope),
             cancel: () => this.cancel()
         });
         this.trackInfo.setExportHandler(() => void this.exportSelected({ fromInfo: true }));
@@ -63,20 +69,31 @@ export default class TrackExportController {
     }
 
     exportZip(scope) {
-        if (!["checked", "all"].includes(scope)) return Promise.resolve(false);
+        return this.#exportArchive(scope, FORMATS.zip);
+    }
+
+    exportGdb(scope) {
+        return this.#exportArchive(scope, FORMATS.gdb);
+    }
+
+    #exportArchive(scope, format) {
+        if (!["checked", "selected", "all"].includes(scope)) return Promise.resolve(false);
         const identity = this.catalog.libraryIdentity;
-        const paths = scope === "all"
-            ? identity ? this.catalog.paths(identity) : []
-            : this.displayState.getCheckedPaths();
-        const filename = `TrailBook-${localDate()}-${scope}.zip`;
-        return this.#run(paths, { filename });
+        let paths = this.displayState.getCheckedPaths();
+        if (scope === "all") paths = identity ? this.catalog.paths(identity) : [];
+        if (scope === "selected") {
+            const selected = this.selectionState.getSelectedPath();
+            paths = selected ? [selected] : [];
+        }
+        const filename = `TrailBook-${localDate()}-${scope}${format.suffix}`;
+        return this.#run(paths, { filename, format });
     }
 
     cancel() {
         if (this.job?.canCancel) this.job.abort.abort();
     }
 
-    async #run(paths, { filename, fromInfo = false }) {
+    async #run(paths, { filename, format, fromInfo = false }) {
         if (this.job) return false;
         const identity = this.catalog.libraryIdentity;
         const blocked = this.isBlocked();
@@ -124,23 +141,23 @@ export default class TrackExportController {
                 this.saveDownload(file, entry.relativePath.split("/").at(-1));
             } else {
                 // The picker must be initiated directly in the export click.
-                sink = await this.#openSink(filename, check);
+                sink = await this.#openSink(filename, format, check);
                 check();
-                const zip = new StoredZipWriter({ write: sink.write, check,
+                const writer = new format.Writer({ write: sink.write, check,
                     maxBytes: sink.maxBytes });
                 for (const entry of sources) {
-                    this.#message(`ZIPを作成中: ${job.completed}/${job.total}件 · ${entry.relativePath}`);
+                    this.#message(`${format.label}を作成中: ${job.completed}/${job.total}件 · ${entry.relativePath}`);
                     const file = await this.#read(entry, check);
                     try {
-                        await zip.add(entry.relativePath, file);
+                        await writer.add(entry.relativePath, file);
                     } catch (error) {
                         check();
                         throw new Error(`${entry.relativePath}: ${error.message}`);
                     }
                     job.completed += 1;
                 }
-                this.#message(`ZIPを作成中: ${job.completed}/${job.total}件`);
-                await zip.finish();
+                this.#message(`${format.label}を作成中: ${job.completed}/${job.total}件`);
+                await writer.finish();
                 check();
                 job.canCancel = false;
                 this.#render();
@@ -173,22 +190,24 @@ export default class TrackExportController {
         return file;
     }
 
-    async #openSink(filename, check) {
-        if (this.pickZip) {
+    async #openSink(filename, format, check) {
+        if (this.pickFile) {
             let handle;
             try {
-                handle = await this.pickZip({
+                handle = await this.pickFile({
                     suggestedName: filename,
                     excludeAcceptAllOption: true,
-                    types: [{ description: "ZIP", accept: { "application/zip": [".zip"] } }]
+                    types: [{
+                        description: format.label, accept: { [format.mime]: [format.suffix] }
+                    }]
                 });
             } catch (error) {
                 if (!["SecurityError", "NotSupportedError"].includes(error?.name)) throw error;
             }
             check();
             if (handle) {
-                if (!/\.zip$/i.test(handle.name)) {
-                    throw new Error("ZIPファイルを保存先に指定してください。");
+                if (!handle.name?.toLowerCase().endsWith(format.suffix)) {
+                    throw new Error(`${format.label}ファイルを保存先に指定してください。`);
                 }
                 const stream = await handle.createWritable();
                 return {
@@ -200,9 +219,9 @@ export default class TrackExportController {
         }
         const chunks = [];
         return {
-            maxBytes: BROWSER_ZIP_LIMIT,
+            maxBytes: BROWSER_EXPORT_LIMIT,
             write: bytes => { chunks.push(bytes); },
-            finish: () => this.saveDownload(new Blob(chunks, { type: "application/zip" }), filename),
+            finish: () => this.saveDownload(new Blob(chunks, { type: format.mime }), filename),
             abort: () => { chunks.length = 0; }
         };
     }

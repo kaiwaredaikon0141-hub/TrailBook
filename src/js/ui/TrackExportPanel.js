@@ -6,13 +6,17 @@ export default class TrackExportPanel {
                 <summary class="track-tools-summary">Trackのエクスポート</summary>
                 <div class="track-export-content">
                     <button type="button" data-export="selected" disabled>選択TrackをGPXで保存</button>
-                    <label>一括出力の範囲
-                        <select aria-label="一括出力の範囲">
+                    <label>ZIP／GDBの出力範囲
+                        <select aria-label="ZIP／GDBの出力範囲">
                             <option value="checked">チェック中のTrack</option>
+                            <option value="selected">選択中のTrack</option>
                             <option value="all">ライブラリ全件</option>
                         </select>
                     </label>
                     <button type="button" data-export="zip">個別GPXをZIPで保存</button>
+                    <button type="button" data-export="gdb"
+                        aria-describedby="track-export-gdb-note">スーパー地形用GDBを保存</button>
+                    <p id="track-export-gdb-note">GDBはTrackのみ。各点に時刻と標高が必要です。</p>
                     <button type="button" data-export="cancel" hidden>中止</button>
                     <progress aria-label="エクスポートの進み具合" hidden></progress>
                     <p role="status"></p>
@@ -22,20 +26,22 @@ export default class TrackExportPanel {
         this.scope = this.element.querySelector("select");
         this.selectedButton = this.element.querySelector('[data-export="selected"]');
         this.zipButton = this.element.querySelector('[data-export="zip"]');
+        this.gdbButton = this.element.querySelector('[data-export="gdb"]');
         this.cancelButton = this.element.querySelector('[data-export="cancel"]');
         this.progress = this.element.querySelector("progress");
         this.status = this.element.querySelector('[role="status"]');
     }
 
-    bind({ selected, zip, cancel }) {
+    bind({ selected, zip, gdb, cancel }) {
         this.selectedButton.addEventListener("click", selected);
         this.zipButton.addEventListener("click", () => zip(this.scope.value));
+        this.gdbButton.addEventListener("click", () => gdb(this.scope.value));
         this.cancelButton.addEventListener("click", cancel);
     }
 
     render({ message, total, completed, busy, canSelect, canCancel }) {
         this.selectedButton.disabled = busy || !canSelect;
-        this.scope.disabled = this.zipButton.disabled = busy;
+        this.scope.disabled = this.zipButton.disabled = this.gdbButton.disabled = busy;
         this.cancelButton.hidden = !canCancel;
         this.progress.hidden = !busy || total < 2;
         this.progress.max = total || 1;
