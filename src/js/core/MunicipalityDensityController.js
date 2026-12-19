@@ -3,6 +3,7 @@ import MunicipalityDensityService, { trackBounds } from "../services/Municipalit
 const MOBILE_QUERY = "(max-width: 768px), (max-height: 500px) and (pointer: coarse)";
 const PANE = "municipalityDensityPane";
 const CANCELLED = Symbol("cancelled");
+const formatDistance = new Intl.NumberFormat("ja-JP", { maximumFractionDigits: 1 });
 const STEPS = [
     [0, "#fcd34d", 0.25, "10 km未満"],
     [10, "#f59e0b", 0.34, "10–50 km"],
@@ -88,6 +89,7 @@ export default class MunicipalityDensityController {
         if (!this.enabled()) return;
         const revision = ++this.revision;
         clearTimeout(this.timer);
+        this.stopHover?.();
         this.status.textContent = "表示中のTrackを集計中…";
         this.timer = setTimeout(() => void this.update(revision), 120);
     }
@@ -159,9 +161,70 @@ export default class MunicipalityDensityController {
                 style: feature => municipalityDensityStyle(totals.get(feature.properties.code))
             }
         ).addTo(map);
+        this.attachHover(map, totals);
+    }
+
+    attachHover(map, totals) {
+        this.stopHover?.();
+        const container = map.getContainer();
+        const accepts = code => totals.has(code);
+        let frame = null, latest = null, polygon = null, tooltip = null;
+        const hide = () => {
+            if (frame !== null) cancelAnimationFrame(frame);
+            frame = latest = polygon = null;
+            tooltip?.remove();
+        };
+        const update = () => {
+            frame = null;
+            const position = map.mouseEventToLatLng(latest);
+            const lng = map.wrapLatLng(position).lng;
+            const previousCode = polygon?.code;
+            polygon = this.service.locate(lng, position.lat, polygon, accepts);
+            const feature = polygon && this.service.features.get(polygon.code);
+            if (!feature) {
+                tooltip?.remove();
+                return;
+            }
+            tooltip ??= this.leaflet.tooltip({
+                direction: "top", offset: [0, -8], interactive: false, className: "municipality-density-tooltip"
+            });
+            if (previousCode !== polygon.code) {
+                const content = document.createElement("div");
+                const name = document.createElement("strong");
+                name.textContent = [feature.properties.prefecture, feature.properties.name].filter(Boolean).join(" ");
+                const meters = totals.get(polygon.code);
+                const distance = meters >= 1000
+                    ? `${formatDistance.format(meters / 1000)} km` : `${formatDistance.format(Math.round(meters))} m`;
+                content.append(name, document.createElement("br"), `累計走行距離：約 ${distance}`);
+                tooltip.setContent(content);
+            }
+            tooltip.setLatLng(position);
+            if (!map.hasLayer(tooltip)) tooltip.addTo(map);
+        };
+        const move = event => {
+            if (event.pointerType !== "mouse" || event.buttons || event.target.closest?.(".leaflet-control")) {
+                hide();
+                return;
+            }
+            latest = event;
+            frame ??= requestAnimationFrame(update);
+        };
+        this.stopHover = () => {
+            hide();
+            container.removeEventListener("pointermove", move);
+            container.removeEventListener("pointerleave", hide);
+            map.off("movestart", hide);
+            map.off("unload", this.stopHover);
+            this.stopHover = null;
+        };
+        container.addEventListener("pointermove", move, { passive: true });
+        container.addEventListener("pointerleave", hide);
+        map.on("movestart", hide);
+        map.on("unload", this.stopHover);
     }
 
     removeOverlay() {
+        this.stopHover?.();
         this.overlay?.remove();
         this.renderer?.remove();
         this.overlay = this.renderer = null;

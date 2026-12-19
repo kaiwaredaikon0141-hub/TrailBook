@@ -122,9 +122,10 @@ export default class MunicipalityDensityService {
         }
     }
 
-    locate(x, y, previous) {
-        if (previous && inPolygon(x, y, previous)) return previous;
-        return this.grid.get(key(cell(x), cell(y)))?.find(polygon => inPolygon(x, y, polygon)) ?? null;
+    locate(x, y, previous, accept = null) {
+        if (previous && (!accept || accept(previous.code)) && inPolygon(x, y, previous)) return previous;
+        return this.grid.get(key(cell(x), cell(y)))?.find(polygon =>
+            (!accept || accept(polygon.code)) && inPolygon(x, y, polygon)) ?? null;
     }
 
     async measure(segments, checkpoint = async () => {}) {

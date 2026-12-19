@@ -18,7 +18,8 @@ function assert(condition, message) {
 const rectangle = (west, south, east, north) =>
     [[west, south], [east, south], [east, north], [west, north], [west, south]];
 const feature = (code, ...rings) => ({
-    type: "Feature", properties: { code }, geometry: { type: "Polygon", coordinates: rings }
+    type: "Feature", properties: { code, prefecture: "試験県", name: code === "01001" ? "西市" : "東市" },
+    geometry: { type: "Polygon", coordinates: rings }
 });
 const segments = (...lines) => lines.map(line => ({
     points: line.map(([longitude, latitude]) => ({ longitude, latitude }))
@@ -124,11 +125,47 @@ async function testViewer() {
     assert(codes() === "01001" && !files.includes("02.json.gz") &&
         map.map.getPane("municipalityDensityPane").style.pointerEvents === "none",
     "overlay counted an undisplayed track or could intercept existing track clicks");
+    const mapContainer = map.map.getContainer();
+    // Leaflet detaches a closed Tooltip on its fade timer, after making it invisible.
+    const tip = () => [...mapContainer.querySelectorAll(".municipality-density-tooltip")]
+        .find(element => getComputedStyle(element).opacity !== "0");
+    const hover = (lat, lng, options = {}) => {
+        const rect = mapContainer.getBoundingClientRect();
+        const point = map.map.latLngToContainerPoint([lat, lng]);
+        const event = new PointerEvent("pointermove", {
+            bubbles: true, cancelable: true, pointerType: "mouse",
+            clientX: rect.left + point.x, clientY: rect.top + point.y, ...options
+        });
+        mapContainer.dispatchEvent(event);
+        return event;
+    };
+    assert(!hover(35.006, 135.007).defaultPrevented, "hover intercepted an ordinary map event");
+    await until(() => tip());
+    assert(tip().textContent.includes("試験県 西市") &&
+        tip().textContent.includes("累計走行距離：約 364 m") &&
+        getComputedStyle(tip()).pointerEvents === "none",
+    "hover did not show the active municipality and mileage, or can intercept track clicks");
+    hover(35.003, 135.003);
+    await until(() => !tip());
+    hover(35.006, 135.007, { buttons: 1 });
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    assert(!tip(), "dragging the map showed a municipality tooltip");
+    map.displayGPX("second-left.gpx", left);
+    await until(() => controller.status.textContent === "1 市町村を表示");
+    hover(35.006, 135.007);
+    await until(() => tip()?.textContent.includes("729 m"));
+    mapContainer.dispatchEvent(new PointerEvent("pointerleave", { pointerType: "mouse" }));
+    assert(!tip(), "exiting the map kept the tooltip visible");
+    map.removeGPX("second-left.gpx");
     map.displayGPX("right.gpx", right);
     await until(() => codes()?.includes("02001"));
+    hover(35.006, 135.013);
+    await until(() => tip()?.textContent.includes("試験県 東市"));
     map.setTrackTimeVisible("left.gpx", false);
     await until(() => codes() === "02001");
-    assert(map.getDisplayedPaths().join() === "left.gpx,right.gpx",
+    hover(35.006, 135.007);
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    assert(!tip() && map.getDisplayedPaths().join() === "left.gpx,right.gpx",
         "density mode modified map Track visibility instead of following the time filter");
     map.clearTrackTimeVisibility();
     await until(() => codes()?.includes("01001") && codes()?.includes("02001"));
@@ -137,8 +174,12 @@ async function testViewer() {
     "filtering downloaded an already cached file or changed map position");
     map.removeGPX("right.gpx");
     await until(() => codes() === "01001");
+    hover(35.006, 135.007);
+    await until(() => tip());
     controller.input.click();
-    assert(!controller.overlay && !controller.renderer && controller.details.hidden &&
+    hover(35.006, 135.007);
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    assert(!tip() && !controller.overlay && !controller.renderer && controller.details.hidden &&
         map.hasDisplay("left.gpx"), "disabling density did not clean its overlay without touching GPX");
     controller.input.click();
     bus.emit("library:source-changed");
