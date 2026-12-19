@@ -25,7 +25,6 @@ import TrackEditingCoordinator from "./core/TrackEditingCoordinator.js";
 import TrackExportController from "./core/TrackExportController.js";
 import TrackFocusCoordinator from "./core/TrackFocusCoordinator.js";
 import TrackHistoryCoordinator from "./core/TrackHistoryCoordinator.js";
-import RoadHistoryCoordinator from "./core/RoadHistoryCoordinator.js";
 import TrackSourceResolver from "./core/TrackSourceResolver.js";
 import OfflineMapsRepository from "./services/OfflineMapsRepository.js";
 import OfflineMapArchiveStore from "./services/OfflineMapArchiveStore.js";
@@ -519,8 +518,6 @@ window.addEventListener("DOMContentLoaded", () => {
     batchSimplification.attach(trackTools.content, {
         before: offlineMapsPanel.element
     });
-    const isTrackToolBusy = () => editor.isBusy() || batchSimplification.isBusy() ||
-        trackCreation.isBusy() || Boolean(libraryRefresh.activeRefresh);
     new TrackHistoryCoordinator({
         eventBus: app.eventBus,
         view: editor.panel,
@@ -529,16 +526,8 @@ window.addEventListener("DOMContentLoaded", () => {
         mapView: app.mapView,
         catalog: app.libraryTrackCatalogCoordinator.catalog,
         loader: app.gpxGeometryLoader,
-        isBusy: isTrackToolBusy
-    });
-    new RoadHistoryCoordinator({
-        eventBus: app.eventBus,
-        host: editor.panel,
-        displayState: app.displayState,
-        mapView: app.mapView,
-        catalog: app.libraryTrackCatalogCoordinator.catalog,
-        loader: app.gpxGeometryLoader,
-        isBusy: isTrackToolBusy
+        isBusy: () => editor.isBusy() || batchSimplification.isBusy() ||
+            trackCreation.isBusy() || Boolean(libraryRefresh.activeRefresh)
     });
     new TrackExportController({
         eventBus: app.eventBus,

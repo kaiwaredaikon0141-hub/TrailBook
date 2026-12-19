@@ -940,44 +940,6 @@ body.is-track-info-resizing{
     overflow-wrap:anywhere;
 }
 
-.editor-road-history{
-    flex-basis:100%;
-    min-width:0;
-}
-
-.road-history-status{
-    margin:6px 0 0;
-}
-
-.road-history-results{
-    max-height:min(36vh, 260px);
-    overflow:auto;
-    padding:0;
-    margin:6px 0;
-    list-style:none;
-}
-
-.road-history-results li + li{
-    margin-top:4px;
-}
-
-.road-history-results button{
-    display:block;
-    width:100%;
-    text-align:left;
-    overflow-wrap:anywhere;
-}
-
-.road-history-results small{
-    display:block;
-    color:var(--muted);
-}
-
-.map-view.is-road-history-picking .map-canvas,
-.map-view.is-road-history-picking .map-canvas .leaflet-interactive{
-    cursor:crosshair;
-}
-
 .track-editor-body{
 
     margin-top:8px;
