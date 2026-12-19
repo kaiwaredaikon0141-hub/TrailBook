@@ -52,6 +52,7 @@ import OfflineMapsPanel from "./ui/OfflineMapsPanel.js";
 import TrackToolsPanel from "./ui/TrackToolsPanel.js";
 import TrackBlendModeControl from "./ui/TrackBlendModeControl.js";
 import TrackTimeFilterController from "./core/TrackTimeFilterController.js";
+import MunicipalityDensityController from "./core/MunicipalityDensityController.js";
 import TrackCreationCoordinator from "./core/TrackCreationCoordinator.js";
 
 window.addEventListener("DOMContentLoaded", () => {
@@ -142,6 +143,8 @@ window.addEventListener("DOMContentLoaded", () => {
         mapView: app.mapView
     });
     trackTimeFilter.attach(sidebarFixedControls);
+    new MunicipalityDensityController({ mapView: app.mapView, eventBus: app.eventBus })
+        .attach(sidebarFixedControls);
     const libraryDiagnostics = new LibraryDiagnosticsPanel();
 
     libraryMaintenance.attachViewStateControls(app.viewStateControls);

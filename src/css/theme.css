@@ -1985,6 +1985,41 @@ details[open] > .track-tools-summary::before,
     overflow-wrap:anywhere;
 }
 
+.municipality-density{
+    margin:0 0 8px;
+    padding:8px;
+    border:1px solid var(--border);
+    border-radius:6px;
+    font-size:12px;
+}
+
+.municipality-density > label{
+    display:flex;
+    align-items:center;
+    gap:6px;
+}
+
+.municipality-density-details p{
+    margin:5px 0;
+}
+
+.municipality-density-legend{
+    display:flex;
+    flex-wrap:wrap;
+    gap:3px 8px;
+    list-style:none;
+    padding:0;
+    margin:5px 0;
+}
+
+.municipality-density-legend span{
+    display:inline-block;
+    width:8px;
+    height:8px;
+    margin-right:4px;
+    border-radius:2px;
+}
+
 .track-time-range{
 
     box-sizing:border-box;
@@ -3654,7 +3689,8 @@ details[open] > .track-tools-summary::before,
     .track-info-resize-handle,
     .track-editor,
     .track-creation-panel,
-    .track-time-range{
+    .track-time-range,
+    .municipality-density{
 
         display:none !important;
     }

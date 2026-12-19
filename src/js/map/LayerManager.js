@@ -13,6 +13,7 @@ export default class LayerManager {
         this.mapConfig = mapConfig;
         this.trackRenderer = options.trackRenderer || null;
         this.onTrackClick = options.onTrackClick || null;
+        this.onTrackPresentationChange = options.onTrackPresentationChange;
         this.layers = new Map();
         this.suppressedTrackPaths = new Set();
         this.timeHiddenTrackPaths = new Set();
@@ -113,6 +114,7 @@ export default class LayerManager {
         if (options.showWaypoints) {
             this.addWaypoints(path, result);
         }
+        if (trackPresentationVisible) this.onTrackPresentationChange?.();
     }
 
     addWaypoints(path, result) {
@@ -164,6 +166,7 @@ export default class LayerManager {
         entry.outlineLayerGroup?.remove();
         entry.waypointLayerGroup?.remove();
         this.layers.delete(path);
+        if (entry.trackPresentationVisible) this.onTrackPresentationChange?.();
     }
 
     clear() {
@@ -178,6 +181,7 @@ export default class LayerManager {
         });
 
         this.layers.clear();
+        this.onTrackPresentationChange?.();
     }
 
     refocus() {
@@ -208,6 +212,12 @@ export default class LayerManager {
     getDisplayedPaths() {
 
         return [...this.layers.keys()];
+    }
+
+    getVisibleTrackSegments() {
+        return [...this.layers.values()]
+            .filter(entry => entry.trackPresentationVisible && entry.segments.length > 0)
+            .map(entry => entry.segments);
     }
 
     addTrackOverlay(path, overlay) {
@@ -326,6 +336,7 @@ export default class LayerManager {
             entry.outlineLayerGroup?.remove();
         }
 
+        this.onTrackPresentationChange?.();
         return true;
     }
 

@@ -152,6 +152,7 @@ export default class MapView {
                 this.config.map,
                 {
                     trackRenderer: this.trackRenderer,
+                    onTrackPresentationChange: () => this.eventBus.emit("map:track-presentation-changed"),
                     onTrackClick: (path, event) => {
                         if (this.selectionInteractionEnabled) {
                             const point = event?.containerPoint;
@@ -518,6 +519,10 @@ export default class MapView {
     getDisplayedPaths() {
 
         return this.layerManager?.getDisplayedPaths() ?? [];
+    }
+
+    getVisibleTrackSegments() {
+        return this.layerManager?.getVisibleTrackSegments() ?? [];
     }
 
     addTrackOverlay(path, overlay) {
