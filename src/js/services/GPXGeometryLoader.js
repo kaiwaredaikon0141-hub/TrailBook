@@ -79,6 +79,23 @@ export default class GPXGeometryLoader {
         return request.summary;
     }
 
+    async loadForHistory(path) {
+        const source = this.#resolveSource(path);
+        if (isTrackSourceUnavailable(source)) return null;
+        const handle = source.actualFileHandle;
+        const namespace = this.namespace;
+        const driveIdentity = this.#createDriveFileIdentity(handle);
+        // An explicit local analysis must not start bulk Drive API downloads.
+        if (driveIdentity) {
+            return namespace ? this.#lookupCache(source.relativePath, driveIdentity) : null;
+        }
+        const bundle = await this.#request(path).bundle;
+        if (namespace !== this.namespace ||
+            this.#resolveSource(path).actualFileHandle !== handle) return null;
+        return bundle.summary?.metadataComplete === false
+            ? this.#load(source.relativePath, handle, { skipCache: true }) : bundle;
+    }
+
     #request(path, fileHandle) {
 
         const source = this.#resolveSource(path, fileHandle);
@@ -166,9 +183,10 @@ export default class GPXGeometryLoader {
         this.#diagnose(path, fileHandle, "GPXGeometryLoader", "started");
 
         drivePerformance.recordComponentCall("GPXGeometryLoader");
+        const namespace = this.namespace;
         const driveFileIdentity = this.#createDriveFileIdentity(fileHandle);
 
-        if (this.namespace && driveFileIdentity && !skipCache) {
+        if (namespace && driveFileIdentity && !skipCache) {
             const cached = await this.#lookupCache(path, driveFileIdentity);
 
             if (cached) {
@@ -198,7 +216,7 @@ export default class GPXGeometryLoader {
                 throw error;
             }
 
-            if (this.namespace && !driveFileIdentity && !skipCache) {
+            if (namespace && namespace === this.namespace && !driveFileIdentity && !skipCache) {
                 const cached = await this.#lookupCache(path, file);
 
                 if (cached) {
@@ -239,7 +257,7 @@ export default class GPXGeometryLoader {
                 endGeneration();
             }
 
-            if (this.namespace) {
+            if (namespace && namespace === this.namespace) {
                 drivePerformance.recordComponentCall("GeometryCache.write");
                 const endWrite = drivePerformance.begin(
                     "cacheWriteMs",
@@ -249,7 +267,7 @@ export default class GPXGeometryLoader {
 
                 try {
                     stored = await this.repository.set(
-                        this.namespace,
+                        namespace,
                         path,
                         file,
                         result,

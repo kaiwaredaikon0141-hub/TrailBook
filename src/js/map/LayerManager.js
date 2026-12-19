@@ -210,6 +210,13 @@ export default class LayerManager {
         return [...this.layers.keys()];
     }
 
+    addTrackOverlay(path, overlay) {
+        const group = this.layers.get(path)?.trackLayerGroup;
+        if (!group) return null;
+        group.addLayer(overlay);
+        return () => group.removeLayer(overlay);
+    }
+
     getTrackDayNightEnabled() {
 
         return this.trackDayNightEnabled;

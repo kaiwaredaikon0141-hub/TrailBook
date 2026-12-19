@@ -24,6 +24,7 @@ import OfflineMapsController from "./core/OfflineMapsController.js";
 import TrackEditingCoordinator from "./core/TrackEditingCoordinator.js";
 import TrackExportController from "./core/TrackExportController.js";
 import TrackFocusCoordinator from "./core/TrackFocusCoordinator.js";
+import TrackHistoryCoordinator from "./core/TrackHistoryCoordinator.js";
 import TrackSourceResolver from "./core/TrackSourceResolver.js";
 import OfflineMapsRepository from "./services/OfflineMapsRepository.js";
 import OfflineMapArchiveStore from "./services/OfflineMapArchiveStore.js";
@@ -260,6 +261,7 @@ window.addEventListener("DOMContentLoaded", () => {
             return true;
         },
         onLibraryUpdated: library => {
+            app.eventBus.emit("library:track-history-invalidated");
             app.statusBar.showLibraryLoaded(library);
             app.libraryAccessPanel.hide();
         },
@@ -368,6 +370,7 @@ window.addEventListener("DOMContentLoaded", () => {
                 );
             }
             if (!presentationUnchanged) {
+                app.eventBus.emit("library:track-history-invalidated");
                 app.updateFolderColorPresentation();
             }
             app.statusBar.showLibraryLoaded(library);
@@ -514,6 +517,17 @@ window.addEventListener("DOMContentLoaded", () => {
     });
     batchSimplification.attach(trackTools.content, {
         before: offlineMapsPanel.element
+    });
+    new TrackHistoryCoordinator({
+        eventBus: app.eventBus,
+        view: app.trackDiscoveryCoordinator.trackInfo.view,
+        selectionState: app.selectionState,
+        displayState: app.displayState,
+        mapView: app.mapView,
+        catalog: app.libraryTrackCatalogCoordinator.catalog,
+        loader: app.gpxGeometryLoader,
+        isBusy: () => editor.isBusy() || batchSimplification.isBusy() ||
+            trackCreation.isBusy() || Boolean(libraryRefresh.activeRefresh)
     });
     new TrackExportController({
         eventBus: app.eventBus,

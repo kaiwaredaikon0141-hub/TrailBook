@@ -520,6 +520,10 @@ export default class MapView {
         return this.layerManager?.getDisplayedPaths() ?? [];
     }
 
+    addTrackOverlay(path, overlay) {
+        return this.layerManager?.addTrackOverlay(path, overlay) ?? null;
+    }
+
     getFocusedPath() {
         return this.layerManager?.getFocusedPath() ?? null;
     }

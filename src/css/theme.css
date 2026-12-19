@@ -1886,6 +1886,7 @@ details[open] > .track-tools-summary::before,
 }
 
 .track-info-edit,
+.track-info-history,
 .track-info-export{
 
     min-height:32px;
@@ -1930,6 +1931,7 @@ details[open] > .track-tools-summary::before,
 .creation-actions button{ min-height:32px; }
 
 .track-info-focus[aria-pressed="true"],
+.track-info-history[aria-pressed="true"],
 .mobile-track-focus[aria-pressed="true"]{
 
     border-color:var(--accent);
@@ -1979,12 +1981,14 @@ details[open] > .track-tools-summary::before,
     display:none;
 }
 
-.track-info:not(.has-track-info) :is(.track-info-edit, .track-info-export, .track-info-export-status){
+.track-info:not(.has-track-info) :is(.track-info-edit, .track-info-export, .track-info-export-status,
+    .track-info-history, .track-info-history-status){
 
     display:none;
 }
 
-.track-info-export-status{
+.track-info-export-status,
+.track-info-history-status{
     margin:0 0 6px;
     overflow-wrap:anywhere;
 }

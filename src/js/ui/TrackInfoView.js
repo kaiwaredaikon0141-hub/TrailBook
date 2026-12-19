@@ -26,9 +26,12 @@ export default class TrackInfoView {
         this.editButton = this.element.querySelector(".track-info-edit");
         this.exportButton = this.element.querySelector(".track-info-export");
         this.exportStatus = this.element.querySelector(".track-info-export-status");
+        this.historyButton = this.element.querySelector(".track-info-history");
+        this.historyStatus = this.element.querySelector(".track-info-history-status");
         this.focusButton.addEventListener("click", () => this.onFocusToggle?.());
         this.editButton.addEventListener("click", () => this.onEdit?.());
         this.exportButton.addEventListener("click", () => this.onExport?.());
+        this.historyButton.addEventListener("click", () => this.onHistoryToggle?.());
         this.showEmpty();
     }
 
@@ -65,6 +68,19 @@ export default class TrackInfoView {
         this.focusButton.setAttribute("aria-pressed", String(active));
         this.focusButton.textContent = active
             ? "全Track表示へ戻す" : "選択Trackに集中";
+    }
+
+    setHistoryToggleHandler(handler) {
+        this.onHistoryToggle = handler;
+    }
+
+    setHistoryPresentation({ available, desktop, active, busy, message }) {
+        this.historyButton.hidden = !desktop;
+        this.historyButton.disabled = !available;
+        this.historyButton.setAttribute("aria-pressed", String(active || busy));
+        this.historyButton.textContent = busy ? "比較を中止" : active ? "比較表示を終了" : "初走行区間";
+        this.historyStatus.textContent = message;
+        this.historyStatus.hidden = !desktop || !message;
     }
 
     showEmpty() {
@@ -151,7 +167,10 @@ export default class TrackInfoView {
                 aria-pressed="false" disabled>選択Trackに集中</button>
             <button class="track-info-edit" type="button" disabled>編集</button>
             <button class="track-info-export" type="button" disabled hidden>GPXを出力</button>
+            <button class="track-info-history" type="button"
+                aria-pressed="false" disabled hidden>初走行区間</button>
             <p class="track-info-export-status" role="status" hidden></p>
+            <p class="track-info-history-status" role="status" hidden></p>
             <dl class="track-info-list">
                 <dt>名前</dt><dd data-track-info-field="displayName"></dd>
                 <dt>Folder</dt><dd data-track-info-field="folderPath"></dd>
