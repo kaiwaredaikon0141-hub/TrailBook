@@ -61,13 +61,6 @@ window.addEventListener("DOMContentLoaded", () => {
     app.initialize();
     app.libraryAccessPanel.bindDisplayActions(app.eventBus);
     new TrackBlendModeControl(app.mapView, app.displaySettingsStore).attach();
-    new TrackFocusCoordinator({
-        eventBus: app.eventBus,
-        mapView: app.mapView,
-        selectionState: app.selectionState,
-        displayState: app.displayState,
-        view: app.trackDiscoveryCoordinator.trackInfo.view
-    });
     const libraryMaintenance = new LibraryMaintenancePanel(app.eventBus);
     const serviceWorkerRegistration = registerTrailBookServiceWorker();
     const appUpdateCoordinator = new AppUpdateCoordinator({
@@ -478,6 +471,13 @@ window.addEventListener("DOMContentLoaded", () => {
     });
 
     editor.attach(app.mapView.element);
+    new TrackFocusCoordinator({
+        eventBus: app.eventBus,
+        mapView: app.mapView,
+        selectionState: app.selectionState,
+        displayState: app.displayState,
+        view: editor.panel
+    });
     app.trackDiscoveryCoordinator.trackInfo.setEditHandler(
         () => void editor.start()
     );
@@ -520,7 +520,7 @@ window.addEventListener("DOMContentLoaded", () => {
     });
     new TrackHistoryCoordinator({
         eventBus: app.eventBus,
-        view: app.trackDiscoveryCoordinator.trackInfo.view,
+        view: editor.panel,
         selectionState: app.selectionState,
         displayState: app.displayState,
         mapView: app.mapView,

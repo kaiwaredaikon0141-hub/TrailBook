@@ -17,6 +17,10 @@ export default class TrackEditingPanel {
         this.element = this.#create(defaultToleranceMeters);
         this.body = this.element.querySelector(".track-editor-body");
         this.editButton = this.element.querySelector("[data-editor-action='edit']");
+        this.viewActions = this.element.querySelector(".editor-track-view-actions");
+        this.focusButton = this.viewActions.querySelector("[data-editor-action='focus-track']");
+        this.historyButton = this.viewActions.querySelector("[data-editor-action='compare-history']");
+        this.historyStatus = this.viewActions.querySelector(".editor-track-history-status");
         this.libraryAccess = this.element.querySelector(".editor-library-access");
         this.libraryAccessMessage = this.libraryAccess.querySelector("p");
         this.toleranceInput = this.element.querySelector(".editor-tolerance");
@@ -101,7 +105,7 @@ export default class TrackEditingPanel {
 
         if (this.sourceWritable === next) return false;
         this.sourceWritable = next;
-        this.element.hidden = !next && this.libraryAccess.hidden;
+        this.#syncLaunchVisibility();
         return true;
     }
 
@@ -109,7 +113,40 @@ export default class TrackEditingPanel {
 
         this.libraryAccessMessage.textContent = message;
         this.libraryAccess.hidden = !message;
-        this.element.hidden = !this.sourceWritable && !message;
+        this.#syncLaunchVisibility();
+    }
+
+    setFocusToggleHandler(handler) {
+        this.on("focus-track", handler);
+    }
+
+    setFocusPresentation(available, active) {
+        this.focusButton.hidden = this.focusButton.disabled = !available;
+        this.focusButton.setAttribute("aria-pressed", String(active));
+        this.focusButton.textContent = active ? "全Track表示へ戻す" : "選択Trackに集中";
+        this.#syncLaunchVisibility();
+    }
+
+    setHistoryToggleHandler(handler) {
+        this.on("compare-history", handler);
+    }
+
+    setHistoryPresentation({ available, desktop, active, busy, message }) {
+        this.historyButton.hidden = !desktop || !available;
+        this.historyButton.disabled = !available;
+        this.historyButton.setAttribute("aria-pressed", String(active || busy));
+        this.historyButton.textContent = busy ? "比較を中止" : active ? "比較表示を終了" : "初走行区間";
+        this.historyStatus.textContent = message;
+        this.historyStatus.hidden = !desktop || !message;
+        this.#syncLaunchVisibility();
+    }
+
+    #syncLaunchVisibility() {
+        const editing = this.sourceWritable || !this.libraryAccess.hidden;
+        const viewing = !this.focusButton.hidden || !this.historyButton.hidden;
+        this.editButton.hidden = !editing;
+        this.viewActions.hidden = !viewing || !this.body.hidden;
+        this.element.hidden = !editing && !viewing;
     }
 
     getTolerance() {
@@ -292,6 +329,7 @@ export default class TrackEditingPanel {
     showLoading(path) {
 
         this.body.hidden = false;
+        this.#syncLaunchVisibility();
         this.editButton.disabled = true;
         this.target.textContent = path;
         this.#setControlsDisabled(true);
@@ -303,6 +341,7 @@ export default class TrackEditingPanel {
     showReady({ canSerialize = true } = {}) {
 
         this.body.hidden = false;
+        this.#syncLaunchVisibility();
         this.canSerialize = Boolean(canSerialize);
         this.#setControlsDisabled(false);
         this.actionButtons.get("apply").disabled = true;
@@ -408,6 +447,7 @@ export default class TrackEditingPanel {
     showInactive() {
 
         this.body.hidden = true;
+        this.#syncLaunchVisibility();
         this.target.textContent = EMPTY_VALUE;
         this.#setProgress(null);
         this.#clearMetrics();
@@ -447,6 +487,13 @@ export default class TrackEditingPanel {
             <div class="track-editor-launch">
                 <strong id="track-editor-title">Track Editor</strong>
                 <button type="button" data-editor-action="edit">編集</button>
+            </div>
+            <div class="editor-track-view-actions" hidden>
+                <button type="button" data-editor-action="focus-track"
+                    aria-pressed="false" disabled hidden>選択Trackに集中</button>
+                <button type="button" data-editor-action="compare-history"
+                    aria-pressed="false" disabled hidden>初走行区間</button>
+                <p class="editor-track-history-status" role="status" hidden></p>
             </div>
             <div class="editor-library-access" hidden>
                 <p role="status"></p>

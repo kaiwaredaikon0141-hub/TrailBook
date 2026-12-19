@@ -87,6 +87,29 @@ try {
     assert(panel.element.hidden && panel.element.getClientRects().length === 0,
         "writable to read-only switch left a stale Editor panel");
 
+    panel.setFocusPresentation(true, false);
+    panel.setHistoryPresentation({
+        available: !mobile, desktop: !mobile, active: false, busy: false, message: ""
+    });
+    if (mobile) {
+        assert(panel.element.getClientRects().length === 0 && panel.historyButton.hidden,
+            "desktop Track Editor controls leaked into mobile");
+    } else {
+        assertReachable(panel.focusButton, "map Track focus control");
+        assertReachable(panel.historyButton, "map Track history control");
+        assert(panel.editButton.hidden,
+            "display-only controls made read-only Track editing visible");
+        panel.setSourceWritable(true);
+        panel.showLoading("track.gpx");
+        assert(panel.viewActions.hidden, "view controls interfered with editing");
+        panel.showInactive();
+        assert(!panel.viewActions.hidden, "view controls failed to return after editing");
+    }
+    panel.setSourceWritable(false);
+    panel.setFocusPresentation(false, false);
+    panel.setHistoryPresentation({ available: false, desktop: !mobile, active: false, busy: false, message: "" });
+    assert(panel.element.hidden, "read-only editor stayed visible after its display controls cleared");
+
     output.textContent = `PASS: ${assertions} assertions`;
 } catch (error) {
     output.textContent = `FAIL after ${assertions} assertions\n${error.stack}`;

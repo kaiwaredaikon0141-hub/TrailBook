@@ -926,6 +926,20 @@ body.is-track-info-resizing{
     justify-content:space-between;
 }
 
+.editor-track-view-actions:not([hidden]){
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    gap:6px;
+    margin-top:6px;
+}
+
+.editor-track-history-status{
+    flex-basis:100%;
+    margin:0;
+    overflow-wrap:anywhere;
+}
+
 .track-editor-body{
 
     margin-top:8px;
@@ -1872,21 +1886,7 @@ details[open] > .track-tools-summary::before,
     color:#555;
 }
 
-.track-info-focus{
-
-    min-height:32px;
-
-    margin:0 0 8px;
-
-    border:1px solid var(--border);
-
-    border-radius:4px;
-
-    background:#fff;
-}
-
 .track-info-edit,
-.track-info-history,
 .track-info-export{
 
     min-height:32px;
@@ -1930,8 +1930,7 @@ details[open] > .track-tools-summary::before,
 }
 .creation-actions button{ min-height:32px; }
 
-.track-info-focus[aria-pressed="true"],
-.track-info-history[aria-pressed="true"],
+.editor-track-view-actions button[aria-pressed="true"],
 .mobile-track-focus[aria-pressed="true"]{
 
     border-color:var(--accent);
@@ -1976,19 +1975,12 @@ details[open] > .track-tools-summary::before,
     display:none;
 }
 
-.track-info:not(.has-track-info) .track-info-focus{
+.track-info:not(.has-track-info) :is(.track-info-edit, .track-info-export, .track-info-export-status){
 
     display:none;
 }
 
-.track-info:not(.has-track-info) :is(.track-info-edit, .track-info-export, .track-info-export-status,
-    .track-info-history, .track-info-history-status){
-
-    display:none;
-}
-
-.track-info-export-status,
-.track-info-history-status{
+.track-info-export-status{
     margin:0 0 6px;
     overflow-wrap:anywhere;
 }

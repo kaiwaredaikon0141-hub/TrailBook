@@ -5,7 +5,7 @@ import LayerManager from "../../src/js/map/LayerManager.js";
 import DisplayState from "../../src/js/state/DisplayState.js";
 import SelectionState from "../../src/js/state/SelectionState.js";
 import MapView from "../../src/js/ui/MapView.js";
-import TrackInfoView from "../../src/js/ui/TrackInfoView.js";
+import TrackEditingPanel from "../../src/js/ui/TrackEditingPanel.js";
 
 const output = document.getElementById("result");
 let assertions = 0;
@@ -57,17 +57,18 @@ function run() {
     const polylines = installLeafletFake();
     const eventBus = new EventBus();
     const mapView = new MapView(Config, eventBus);
-    const infoView = new TrackInfoView();
+    const editor = new TrackEditingPanel();
     const displayState = new DisplayState();
     const selectionState = new SelectionState();
     mapView.layerManager = new LayerManager({}, Config.map);
-    document.body.append(mapView.sidebarDisplayControls, infoView.element);
+    document.body.append(mapView.sidebarDisplayControls, mapView.element);
+    editor.attach(mapView.element);
     const coordinator = new TrackFocusCoordinator({
-        eventBus, mapView, selectionState, displayState, view: infoView
+        eventBus, mapView, selectionState, displayState, view: editor
     });
     const mobileButton = mapView.sidebarDisplayControls.querySelector(
         ".mobile-track-focus");
-    const desktopButton = infoView.focusButton;
+    const desktopButton = editor.focusButton;
     const normal = { color: "#123456", weight: 3, opacity: 0.6 };
     const selected = { color: "#123456", weight: 6, opacity: 1 };
     const outline = { color: "#ffffff", weight: 8, opacity: 1 };
@@ -89,7 +90,9 @@ function run() {
     selectionState.select(first);
     mapView.setSelectedPath(first, selected, outline);
     eventBus.emit("selection:changed", { path: first });
-    infoView.showEntry({ status: "ready", displayName: "first" });
+    assert(!editor.element.hidden && editor.editButton.hidden &&
+        desktopButton.closest(".track-editor") === editor.element,
+    "read-only Track cannot focus from the map Editor panel");
     assert(!mobileButton.hidden, "mobile focus unavailable for displayed Track");
     if (matchMedia("(max-width: 768px)").matches) {
         assert(getComputedStyle(mobileButton).display !== "none",

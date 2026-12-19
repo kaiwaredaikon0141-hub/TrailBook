@@ -3,6 +3,7 @@ import { DATE_SOURCES } from "../models/TrackDiscoveryEntry.js";
 const METERS_PER_DEGREE = 111195;
 const MATCH_DISTANCE = 24;
 const SAMPLE_LENGTH = 20;
+const MAX_MATCH_GAP_METERS = 50;
 const CELL_SIZE = 48;
 const MAX_EDGE_METERS = 3000;
 const MAX_SAMPLES = 100000;
@@ -159,20 +160,27 @@ export default class TrackHistoryComparison {
         const toLatLng = (x, y) => [this.origin.latitude + y / METERS_PER_DEGREE,
             this.origin.longitude + x / this.xScale];
         for (const run of this.runs) {
-            let line = null;
-            for (const { x, y, ux, uy, length, covered } of run) {
-                totalMeters += length;
-                if (covered) {
-                    line = null;
+            for (let i = 0; i < run.length;) {
+                if (run[i].covered) {
+                    totalMeters += run[i++].length;
                     continue;
                 }
-                newMeters += length;
-                const dx = ux * length / 2, dy = uy * length / 2;
-                if (!line) {
-                    line = [toLatLng(x - dx, y - dy)];
-                    lines.push(line);
+                const start = i;
+                let meters = 0;
+                while (i < run.length && !run[i].covered) meters += run[i++].length;
+                totalMeters += meters;
+                // Suppress brief match dropouts only between two known portions of
+                // the same continuous run. Keep longer gaps and unbounded tails.
+                if (start > 0 && i < run.length && meters <= MAX_MATCH_GAP_METERS) continue;
+                newMeters += meters;
+                const first = run[start];
+                const line = [toLatLng(first.x - first.ux * first.length / 2,
+                    first.y - first.uy * first.length / 2)];
+                for (let j = start; j < i; j += 1) {
+                    const { x, y, ux, uy, length } = run[j];
+                    line.push(toLatLng(x + ux * length / 2, y + uy * length / 2));
                 }
-                line.push(toLatLng(x + dx, y + dy));
+                lines.push(line);
             }
         }
         return { lines, totalMeters, newMeters, gaps: this.gaps };

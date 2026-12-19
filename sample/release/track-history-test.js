@@ -13,6 +13,7 @@ import TrackHistoryComparison, {
 import DisplayState from "../../src/js/state/DisplayState.js";
 import SelectionState from "../../src/js/state/SelectionState.js";
 import MapView from "../../src/js/ui/MapView.js";
+import TrackEditingPanel from "../../src/js/ui/TrackEditingPanel.js";
 import TrackInfoView from "../../src/js/ui/TrackInfoView.js";
 
 const output = document.getElementById("result");
@@ -73,6 +74,32 @@ function testComparison() {
         resolvedDate: new Date(2026, 5, 11) }) === null, "file modified time became a ride date");
 }
 
+function testMatchGapSmoothing() {
+    const toPoint = meters => [35, 135 + meters / (111195 * Math.cos(35 * Math.PI / 180))];
+    const segment = (...meters) => meters.map(toPoint);
+    const road = geometry(segment(0, 400));
+    const short = new TrackHistoryComparison(road);
+    short.compare(geometry(segment(0, 140), segment(220, 400)));
+    assert(short.result().newMeters === 0 && short.result().lines.length === 0,
+        "short unmatched gap between driven portions still highlighted");
+    const long = new TrackHistoryComparison(road);
+    long.compare(geometry(segment(0, 140), segment(280, 400)));
+    assert(long.result().newMeters >= 80 && long.result().lines.length === 1,
+        "genuinely unmatched stretch was smoothed away");
+    const ends = new TrackHistoryComparison(road);
+    ends.compare(geometry(segment(60, 340)));
+    assert(ends.result().newMeters > 45 && ends.result().lines.length === 2,
+        "short open-ended sections were smoothed away");
+    const segments = new TrackHistoryComparison(geometry(segment(0, 200), segment(200, 400)));
+    segments.compare(geometry(segment(0, 145), segment(255, 400)));
+    assert(segments.result().lines.length === 2,
+        "short unmatched sections were merged across a GPX segment boundary");
+    const gaps = new TrackHistoryComparison(geometry(segment(0, 200, 6000, 400, 600)));
+    gaps.compare(geometry(segment(0, 145), segment(455, 600)));
+    assert(gaps.result().gaps === 2 && gaps.result().lines.length === 2,
+        "short unmatched sections were smoothed across skipped GPS jumps");
+}
+
 async function until(predicate) {
     for (let attempt = 0; attempt < 300 && !predicate(); attempt += 1) {
         await new Promise(resolve => setTimeout(resolve, 10));
@@ -114,8 +141,10 @@ async function testViewer() {
     const mapView = new MapView(Config, eventBus);
     const map = L.map(document.getElementById("map")).setView([35, 135], 14);
     mapView.layerManager = new LayerManager(map, Config.map);
-    const view = new TrackInfoView();
-    document.body.append(view.element);
+    const view = new TrackEditingPanel();
+    view.attach(map.getContainer());
+    const info = new TrackInfoView();
+    document.body.append(info.element);
     let blocker = null;
     const coordinator = new TrackHistoryCoordinator({
         eventBus, view, selectionState, displayState, mapView, catalog,
@@ -127,7 +156,7 @@ async function testViewer() {
     const select = path => {
         selectionState.select(path);
         eventBus.emit("selection:changed", { path });
-        view.showEntry({ status: "ready", displayName: path });
+        info.showEntry({ status: "ready", displayName: path });
     };
     assert(view.historyButton.disabled && read.length === 0, "startup performed a comparison");
     for (const path of [currentPath, futurePath]) {
@@ -146,6 +175,10 @@ async function testViewer() {
         return;
     }
     assert(!view.historyButton.hidden && !view.historyButton.disabled, "desktop control is unavailable");
+    assert(!view.element.hidden && view.editButton.hidden &&
+        view.historyButton.closest(".track-editor") === view.element &&
+        !info.element.querySelector(".track-info-focus, .track-info-history"),
+    "map actions require write access, or remain duplicated in Track Info");
     const center = map.getCenter(), zoom = map.getZoom();
     const group = mapView.layerManager.layers.get(currentPath).trackLayerGroup;
     view.historyButton.click();
@@ -208,6 +241,7 @@ async function testLoaderLibraryBoundary() {
 
 try {
     testComparison();
+    testMatchGapSmoothing();
     await testViewer();
     await testLoaderLibraryBoundary();
     output.textContent = `PASS: ${assertions} assertions`;
