@@ -98,8 +98,8 @@ export default class MapView {
             });
         };
 
-        this.handleMapClick = () => {
-            if (this.selectionInteractionEnabled) {
+        this.handleMapClick = event => {
+            if (this.selectionInteractionEnabled && !this.roadHistoryPick?.(event?.latlng)) {
                 this.eventBus.emit("map:background-clicked");
             }
         };
@@ -153,7 +153,7 @@ export default class MapView {
                 {
                     trackRenderer: this.trackRenderer,
                     onTrackClick: (path, event) => {
-                        if (this.selectionInteractionEnabled) {
+                        if (this.selectionInteractionEnabled && !this.roadHistoryPick?.(event?.latlng)) {
                             const point = event?.containerPoint;
 
                             this.eventBus.emit("map:track-clicked", {
@@ -546,6 +546,11 @@ export default class MapView {
 
         this.selectionInteractionEnabled = Boolean(enabled);
         return this.selectionInteractionEnabled;
+    }
+
+    setRoadHistoryPickHandler(handler) {
+        this.roadHistoryPick = handler;
+        this.element.classList.toggle("is-road-history-picking", Boolean(handler));
     }
 
     setEditingTargetSuppressed(path, suppressed) {

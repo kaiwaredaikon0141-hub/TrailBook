@@ -141,9 +141,21 @@ export default class TrackEditingPanel {
         this.#syncLaunchVisibility();
     }
 
+    attachRoadHistory(element) {
+        this.roadHistory = element;
+        this.viewActions.append(element);
+        this.setRoadHistoryVisible(false);
+    }
+
+    setRoadHistoryVisible(available) {
+        if (this.roadHistory) this.roadHistory.hidden = !available;
+        this.#syncLaunchVisibility();
+    }
+
     #syncLaunchVisibility() {
         const editing = this.sourceWritable || !this.libraryAccess.hidden;
-        const viewing = !this.focusButton.hidden || !this.historyButton.hidden;
+        const viewing = !this.focusButton.hidden || !this.historyButton.hidden ||
+            this.roadHistory?.hidden === false;
         this.editButton.hidden = !editing;
         this.viewActions.hidden = !viewing || !this.body.hidden;
         this.element.hidden = !editing && !viewing;
