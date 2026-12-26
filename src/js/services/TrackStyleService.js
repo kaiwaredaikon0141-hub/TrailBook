@@ -6,9 +6,14 @@ const DEFAULT_NORMAL_OPACITY = 0.55;
 
 export default class TrackStyleService {
 
-    constructor(config = {}) {
+    constructor(config = {}, { desktop = false } = {}) {
 
         this.config = config;
+        const normalOpacity = this.getOpacity(config.lineOpacity,
+            DEFAULT_NORMAL_OPACITY);
+        this.normalOpacity = desktop
+            ? this.getOpacity(config.desktopLineOpacity, normalOpacity)
+            : normalOpacity;
     }
 
     getZoomBucket(zoomLevel) {
@@ -61,17 +66,11 @@ export default class TrackStyleService {
         const resolvedColor = typeof color === "string" && color.length > 0
             ? color
             : fallbackColor;
-        const opacity = Number.isFinite(this.config.lineOpacity)
-            && this.config.lineOpacity >= 0
-            && this.config.lineOpacity <= 1
-            ? this.config.lineOpacity
-            : DEFAULT_NORMAL_OPACITY;
-
         return {
             color: resolvedColor,
             lineColor: resolvedColor,
             weight: this.getNormalWeight(zoomLevel),
-            opacity
+            opacity: this.normalOpacity
         };
     }
 

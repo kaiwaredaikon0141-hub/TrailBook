@@ -1,5 +1,7 @@
 import createTrackBlendRenderer from "../../src/js/map/TrackBlendRenderer.js";
 import LayerManager from "../../src/js/map/LayerManager.js";
+import Config from "../../src/js/core/Config.js";
+import TrackStyleService from "../../src/js/services/TrackStyleService.js";
 import DisplaySettingsStore from "../../src/js/services/DisplaySettingsStore.js";
 import TrackBlendModeControl from "../../src/js/ui/TrackBlendModeControl.js";
 import { resolveTrackDayNightColors } from
@@ -199,6 +201,42 @@ async function testDarkRendering(map, renderer, manager) {
     await nextPaint();
     const pixel = readPresentation(renderer).getImageData(0, 0, 1, 1).data;
     assert(pixel[3] === 0, "dark surface did not remain transparent after clear");
+}
+
+async function testDesktopTrackColor(renderer, manager, pixel) {
+    const mobile = new TrackStyleService(Config.map.trackStyle);
+    const desktop = new TrackStyleService(Config.map.trackStyle, { desktop: true });
+    for (const mode of ["screen", "multiply"]) {
+        renderer.setBlendMode(mode);
+        try {
+            const sample = async service => {
+                manager.displayGPX("vivid-red.gpx", gpx(),
+                    service.getNormalStyle({ color: "#ff0000", zoomLevel: 15 }));
+                await nextPaint();
+                return pixel();
+            };
+            const mobilePixel = await sample(mobile);
+            const desktopPixel = await sample(desktop);
+            assert(Math.abs(mobilePixel[3] - 140) <= 1 &&
+                Math.abs(desktopPixel[3] - 204) <= 1,
+            `${mode}: expected 55% mobile and 80% desktop coverage: ` +
+                `${mobilePixel} / ${desktopPixel}`);
+            assert(desktopPixel[0] >= 253 && desktopPixel[1] <= 2 &&
+                desktopPixel[2] <= 2,
+            `${mode}: single desktop Track changed hue: ${desktopPixel}`);
+
+            manager.displayGPX("vivid-blue.gpx", gpx(),
+                desktop.getNormalStyle({ color: "#0000ff", zoomLevel: 15 }));
+            await nextPaint();
+            const overlap = pixel();
+            assert(overlap[3] > desktopPixel[3] && (mode === "screen"
+                ? overlap[0] > 180 && overlap[2] > 180
+                : overlap[0] < 80 && overlap[2] < 80),
+            `${mode}: vivid desktop Tracks no longer blend: ${overlap}`);
+        } finally {
+            manager.clear();
+        }
+    }
 }
 
 async function testDarkSingleTrack(map, renderer, manager) {
@@ -530,6 +568,7 @@ async function run() {
     manager.clear();
     await nextPaint();
     assert(pixel()[3] === 0, "cleared Track canvas is not transparent");
+    await testDesktopTrackColor(trackRenderer, manager, pixel);
     await testDarkRendering(map, trackRenderer, manager);
     await testDarkSingleTrack(map, trackRenderer, manager);
     await testDarkSingleTrackAlpha(map, trackRenderer, manager);

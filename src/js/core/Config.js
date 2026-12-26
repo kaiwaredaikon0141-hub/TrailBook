@@ -109,6 +109,7 @@ const Config = {
             lineColor: "#e53935",
             lineWeight: 4,
             lineOpacity: 0.55,
+            desktopLineOpacity: 0.8,
             selectedWeightOffset: 3,
             selectedOpacity: 1,
             outlineWeightOffset: 2,

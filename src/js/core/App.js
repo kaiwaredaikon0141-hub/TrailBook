@@ -38,6 +38,8 @@ import LibrarySettingsPanel from "../ui/LibrarySettingsPanel.js";
 import ViewStateControls from "../ui/ViewStateControls.js";
 import MapView from "../ui/MapView.js";
 
+const MOBILE_TRACK_STYLE_QUERY = "(max-width: 768px), (pointer: coarse)";
+
 /**
  * TrailBook application coordinator.
  */
@@ -70,7 +72,8 @@ export default class App {
             )
         });
         this.trackStyleService = new TrackStyleService(
-            this.config.map.trackStyle
+            this.config.map.trackStyle,
+            { desktop: globalThis.matchMedia?.(MOBILE_TRACK_STYLE_QUERY).matches === false }
         );
         this.displaySettingsStore = new DisplaySettingsStore(
             this.config.uiSettings
