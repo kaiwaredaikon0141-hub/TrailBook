@@ -1,4 +1,4 @@
-import TrackRouteService from "../../src/js/services/TrackRouteService.js";
+import TrackRouteService, { MAX_ROUTE_POINTS } from "../../src/js/services/TrackRouteService.js";
 import TrackCreationService from "../../src/js/services/TrackCreationService.js";
 import TrackCreationCoordinator from "../../src/js/core/TrackCreationCoordinator.js";
 import GPXParser from "../../src/js/services/GPXParser.js";
@@ -14,6 +14,8 @@ async function rejects(action, message) {
     assert(rejected, message);
 }
 const points = [{ lat: 35, lng: 135 }, { lat: 35.01, lng: 135.01 }];
+const routeFrom = (values, legs = values.slice(1).map((point, index) =>
+    [values[index], point])) => ({ points: [...values], legs });
 class Directory {
     constructor() { this.files = new Map(); this.folders = new Map(); this.permission = "granted"; this.requests = 0; this.writes = 0; }
     async queryPermission() { return this.permission; }
@@ -42,20 +44,24 @@ async function testRouting() {
     let requests = 0;
     let time = 10000;
     let url, options;
+    const geometry = (...coordinates) => ({ type: "LineString", coordinates });
+    const start = [135, 35], via = [135.02, 35.005], end = [135.01, 35.01];
+    const turn = [135.025, 35.004];
+    let responseRoute = { geometry: geometry(start, end) };
     const routing = new TrackRouteService({ now: () => time,
         fetchFunction: async function (next, settings) {
             assert(this === undefined, "fetch called with a service receiver instead of browser context");
             requests++; url = next; options = settings;
-            return { ok: true, json: async () => ({ code: "Ok", routes: [{
-                geometry: { type: "LineString", coordinates: [[135, 35], [135.01, 35.01]] }
-            }] }) };
+            return { ok: true, json: async () => ({ code: "Ok", routes: [responseRoute] }) };
         }
     });
     assert(requests === 0, "routing constructor fetched");
     const signal = new AbortController().signal;
-    assert((await routing.calculate(points, { signal })).length === 2, "route geometry");
+    const route = await routing.calculate(points, { signal });
+    assert(route.points.length === 2 && route.legs[0] === route.points, "single leg route geometry");
     assert(url.startsWith("https://routing.openstreetmap.de/routed-car/") &&
-        url.includes("135,35;135.01,35.01") && options.signal instanceof AbortSignal &&
+        url.includes("135,35;135.01,35.01") && new URL(url).searchParams.get("steps") === "true" &&
+        options.signal instanceof AbortSignal &&
         !options.signal.aborted,
     "route provider, coordinates, or cancellation contract");
     await rejects(() => routing.calculate(points), "request rate limit missing");
@@ -63,6 +69,18 @@ async function testRouting() {
     time += 1200;
     await rejects(() => routing.calculate([{ lat: 100, lng: 0 }, points[0]]), "invalid geometry accepted");
     assert(requests === 1, "invalid route fetched");
+    await rejects(() => routing.calculate(Array(MAX_ROUTE_POINTS + 1).fill(points[0])),
+        "route exceeded waypoint limit");
+    assert(requests === 1, "out-of-limit route fetched");
+    responseRoute = { geometry: geometry(start, turn, via, end), legs: [
+        { steps: [{ geometry: geometry(start, turn) }, { geometry: geometry(turn, via) }] },
+        { steps: [{ geometry: geometry(via, end) }] }
+    ] };
+    const editedRoute = await routing.calculate([points[0], { lat: via[1], lng: via[0] }, points[1]]);
+    assert(url.includes("135,35;135.02,35.005;135.01,35.01") && editedRoute.points.length === 4 &&
+        editedRoute.legs.length === 2 && editedRoute.legs[0].length === 3 &&
+        editedRoute.legs[0][1].lng === turn[0] && editedRoute.legs[1][0].lng === via[0],
+    "ordered waypoints or per-leg road geometry lost");
     await rejects(() => new TrackRouteService({ fetchFunction: async () => ({ ok: false, status: 429 }) })
         .calculate(points), "HTTP error hidden");
     await rejects(() => new TrackRouteService({ fetchFunction: async () => ({ ok: true,
@@ -158,8 +176,9 @@ async function testWorkflow() {
             setSelectionInteractionEnabled(value) { this.selectionInteractionEnabled = value; } };
         const controller = new TrackCreationCoordinator({ mapView, eventBus: bus,
             getLibrary: () => library, getFolders: () => [{ path: "Trips", label: "Trips" }],
-            mobileMedia: media, routing: { async calculate(values) { fetches++; return [...values]; } },
+            mobileMedia: media, routing: { async calculate(values) { fetches++; return routeFrom(values); } },
             storage: { async save(input) { writes++; assert(input.folderPath === "Trips", "UI folder lost");
+                assert(Array.isArray(input.points) && input.points.length === 2, "GPX geometry changed");
                 return { fileName: "new.gpx" }; } }, onCreated: async () => { updates++; } });
         controller.attach(document.body);
         assert(!controller.panel.element.querySelector(".creation-name"),
@@ -194,7 +213,7 @@ async function testWorkflow() {
         await controller.start(); click({ latlng: points[0] }); click({ latlng: points[1] });
         const pending = controller.calculate();
         controller.cancel();
-        resolve(points);
+        resolve(routeFrom(points));
         assert(!await pending && !controller.route && !controller.active,
             "stale async route completion revived a cancelled draft");
         controller.panel.element.remove();
@@ -209,29 +228,90 @@ async function testRealMap() {
         bubblingMouseEvents: false
     }).addTo(map);
     let selected = 0;
+    const queries = [];
+    const bend = { lat: 35.03, lng: 135.005 };
+    let saved;
     overlay.on("click", () => { selected++; });
     const library = { rootFolder: { handle: new Directory() } };
     const controller = new TrackCreationCoordinator({ mapView: { map,
         selectionInteractionEnabled: true, setSelectionInteractionEnabled() {} },
         eventBus: new EventBus(), getLibrary: () => library,
-        getFolders: () => [{ path: "", label: "Library直下" }], onCreated: async () => {},
+        getFolders: () => [{ path: "", label: "Library直下" }],
+        onCreated: async result => { saved = result; },
         mobileMedia: { matches: false, addEventListener() {} },
-        routing: { async calculate(values) { return values; } } });
+        routing: { async calculate(values) {
+            queries.push([...values]);
+            return values.length === 2 ? routeFrom([values[0], bend, values[1]],
+                [[values[0], bend, values[1]]]) : routeFrom(values);
+        } } });
     controller.attach(document.body);
     await controller.start();
     const rect = element.getBoundingClientRect();
-    for (const point of points) {
+    const mouse = (type, point, target, buttons = type === "mousedown" || type === "mousemove" ? 1 : 0) => {
         const pixel = map.latLngToContainerPoint(point);
-        overlay.getElement().dispatchEvent(new MouseEvent("click", { bubbles: true,
-            cancelable: true, clientX: rect.left + pixel.x, clientY: rect.top + pixel.y }));
-    }
+        (target || document.elementFromPoint(rect.left + pixel.x, rect.top + pixel.y))
+            .dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true,
+                buttons, clientX: rect.left + pixel.x, clientY: rect.top + pixel.y }));
+    };
+    const legPaths = () => element.querySelectorAll(".track-creation-leg");
+    const close = (actual, expected) => map.distance(actual, expected) < 30;
+    for (const point of points) mouse("click", point, overlay.getElement());
     assert(controller.points.length === 2 && selected === 0,
         "real Leaflet Track hit target blocked route waypoints or changed selection");
     assert(await controller.calculate() && map.hasLayer(overlay) && controller.mapView.map === map,
         "route creation replaced the Map or GPX overlay");
+    assert(legPaths().length === 1, "calculated route did not expose an editable leg");
+    const viewCenter = map.getCenter();
+    const [start, end] = controller.points;
+    const drop = { lat: 34.98, lng: 135.006 };
+    mouse("mousedown", bend);
+    mouse("mousemove", drop);
+    assert(element.classList.contains("track-creation-dragging") && controller.points.length === 2,
+        "dragging the actual road did not start an insertion preview");
+    mouse("mouseup", drop);
+    mouse("click", drop, element); // Browsers can emit a click at the map after dragging.
+    assert(controller.points.length === 3 && controller.points[0] === start &&
+        controller.points[2] === end && close(controller.points[1], drop),
+        "route drop changed its endpoints, placed the waypoint incorrectly, or added it twice");
+    assert(viewCenter.equals(map.getCenter()) && !element.classList.contains("track-creation-dragging") &&
+        queries.length === 1 && !controller.route && controller.panel.buttons.get("save").disabled,
+    "drag moved the map, routed implicitly, or left the old route savable");
+    const firstVia = controller.points[1];
+    assert(await controller.calculate() && queries[1][1] === firstVia && legPaths().length === 2,
+        "recalculation did not route through the inserted waypoint in order");
+    const secondLegPoint = { lat: (firstVia.lat + end.lat) / 2, lng: (firstVia.lng + end.lng) / 2 };
+    mouse("mousedown", secondLegPoint, legPaths()[1]);
+    mouse("mouseup", secondLegPoint, legPaths()[1]);
+    mouse("click", secondLegPoint, legPaths()[1]);
+    assert(controller.points.length === 4 && controller.points[1] === firstVia &&
+        close(controller.points[2], secondLegPoint) && controller.points[3] === end && queries.length === 2,
+    "click on a later leg did not insert in that leg, or implicitly recalculated");
+    controller.panel.buttons.get("undo").click();
+    assert(controller.points.length === 3 && controller.points[1] === firstVia &&
+        controller.points[2] === end, "undo removed the destination or an earlier waypoint");
+    mouse("mousedown", secondLegPoint, legPaths()[1]);
+    mouse("mousemove", drop);
     const group = controller.layers;
     controller.cancel();
-    assert(!map.hasLayer(group) && map.hasLayer(overlay), "cancel removed existing Track or leaked draft");
+    mouse("mouseup", drop, element);
+    assert(!map.hasLayer(group) && map.hasLayer(overlay) && !controller.points.length &&
+        !element.classList.contains("track-creation-dragging"),
+    "cancel removed existing Track or leaked drag listeners or draft");
+
+    await controller.start();
+    for (const point of points) mouse("click", point, overlay.getElement());
+    await controller.calculate();
+    mouse("mousedown", bend);
+    mouse("mousemove", drop);
+    mouse("mouseup", drop);
+    const savedVia = controller.points[1];
+    controller.panel.date.value = "2026-10-03";
+    assert(await controller.calculate() && await controller.save(), "edited route could not be saved");
+    const xml = await (await saved.fileHandle.getFile()).text();
+    const gpxPoints = new DOMParser().parseFromString(xml, "application/xml").querySelectorAll("trkpt");
+    assert(gpxPoints.length === 3 &&
+        close({ lat: +gpxPoints[1].getAttribute("lat"), lng: +gpxPoints[1].getAttribute("lon") }, savedVia),
+    "saved GPX did not include the inserted via point");
     controller.panel.element.remove();
     map.remove(); element.remove();
 }

@@ -1930,6 +1930,10 @@ details[open] > .track-tools-summary::before,
 }
 .creation-actions button{ min-height:32px; }
 
+.track-creation-leg{ cursor:grab; }
+.track-creation-dragging,
+.track-creation-dragging .leaflet-interactive{ cursor:grabbing; }
+
 .editor-track-view-actions button[aria-pressed="true"],
 .mobile-track-focus[aria-pressed="true"]{
 

@@ -7,6 +7,7 @@ export default class TrackCreationPanel {
         this.element.innerHTML = `
             <summary class="track-tools-summary">Trackを新規作成</summary>
             <p>地図を順にクリックして出発地・経由点・到着地を指定します（自動車向け道路経路）。</p>
+            <p>始点（緑）と終点（赤）を残して経由点を追加するには、オレンジの経路線を通りたい道へドラッグします。線をクリックしても追加できます。追加後は「経路を計算」を押してください。</p>
             <label>走行日 <input class="creation-date" type="date" required></label>
             <p>GPX名: <output class="creation-filename">走行日を指定してください</output><br>
                 同名の場合は -02、-03… を自動付与します。</p>
@@ -14,7 +15,7 @@ export default class TrackCreationPanel {
             <p>「経路を計算」で指定地点をFOSSGISへ送信します。実測時刻・速度は記録しません。</p>
             <div class="creation-actions">
                 <button type="button" data-create="start">地図で指定開始</button>
-                <button type="button" data-create="undo">最後の地点を戻す</button>
+                <button type="button" data-create="undo">地点の追加を取り消す</button>
                 <button type="button" data-create="calculate">経路を計算</button>
                 <button type="button" data-create="save">新規GPXを保存</button>
                 <button type="button" data-create="cancel">作成終了</button>
