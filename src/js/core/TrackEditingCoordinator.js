@@ -857,7 +857,7 @@ export default class TrackEditingCoordinator {
             this.draft.session.isActive;
     }
 
-    #resumeDraft(path) {
+    async #resumeDraft(path) {
 
         this.session = this.draft.session;
         this.lastSavedMasks = this.draft.lastSavedMasks;
@@ -883,9 +883,11 @@ export default class TrackEditingCoordinator {
         this.#setTrackMoveMode(false);
         this.previewLayers.setPointEditingMode?.(true);
         this.panel.showReady({
+            path,
             canSerialize: this.session.source.canSerialize
         });
         this.#showWorkingState();
+        await this.requestPreview(this.panel.getTolerance());
         return true;
     }
 

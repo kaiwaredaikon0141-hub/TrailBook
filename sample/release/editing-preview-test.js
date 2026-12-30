@@ -332,6 +332,15 @@ async function testCoordinatorLifecycle() {
         previewLayers.translationMode === false,
     "Done did not reset Track move mode OFF");
     assert(await coordinator.start(), "translated draft could not resume");
+    const resumedPreview = coordinator.session.getPreview();
+    assert(resumedPreview?.toleranceMeters === 10 &&
+        resumedPreview.metrics.sourcePointCount === 6 &&
+        resumedPreview.metrics.retainedPointCount === 5 &&
+        panel.calls.at(-1)[0] === "preview",
+    "reopening an edit did not automatically show the 10 m preview");
+    assert(coordinator.session.historyLength === historyBeforeTranslation + 1 &&
+        loadCount === 1 && saved.length === 0,
+    "resuming the preview applied it, reloaded the source, or saved a GPX");
     assert(panel.translationMode === false &&
         previewLayers.translationMode === false &&
         panel.pointEditing?.enabled === true,
@@ -389,8 +398,11 @@ async function testCoordinatorLifecycle() {
     panel.emit("point-add-mode", false);
     assert(previewLayers.pointAddMode === false,
         "point add mode OFF did not propagate to Preview Layer");
+    panel.tolerance = 20;
     assert(coordinator.done(), "Done rejected point-edit draft");
     assert(await coordinator.start(), "point-edit draft could not resume");
+    assert(coordinator.session.getPreview()?.toleranceMeters === 20,
+        "resumed preview did not use the current tolerance");
     assert(previewLayers.calls.filter(call =>
         call[0] === "point-editing-mode" && call[1] === true).length >= 2,
     "resumed draft did not reactivate direct Point Editing");
@@ -436,6 +448,8 @@ async function testCoordinatorLifecycle() {
     assert(await coordinator.start(), "saved draft could not be reopened");
     assert(coordinator.session && !coordinator.session.isDirty,
         "successful Save did not rebase the resumed session to edited source");
+    assert(coordinator.session.getPreview()?.toleranceMeters === 20 && saved.length === 1,
+        "resuming after Save did not recalculate, or unexpectedly saved again");
 
     panel.emit("mode", "before");
     assert(previewLayers.calls.some(call =>
@@ -1628,7 +1642,9 @@ function testPanelAccessibility() {
         "Done draft left the Edit button disabled");
     assert(panel.editButton.textContent === "編集を再開",
         "Done draft does not expose the resume action");
-    panel.body.hidden = false;
+    panel.showReady({ path: "trip.gpx" });
+    assert(!panel.body.hidden && panel.target.textContent === "trip.gpx",
+        "resumed Editor did not restore the Track path");
     panel.setSaveEnabled(true);
     assert(!panel.actionButtons.get("save").disabled,
         "Save button did not become available for a dirty serializable session");

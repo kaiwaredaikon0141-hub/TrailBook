@@ -338,10 +338,11 @@ export default class TrackEditingPanel {
         this.#clearMetrics();
     }
 
-    showReady({ canSerialize = true } = {}) {
+    showReady({ canSerialize = true, path } = {}) {
 
         this.body.hidden = false;
         this.#syncLaunchVisibility();
+        if (path) this.target.textContent = path;
         this.canSerialize = Boolean(canSerialize);
         this.#setControlsDisabled(false);
         this.actionButtons.get("apply").disabled = true;
